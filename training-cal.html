@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Training calendar</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600&display=swap">
+<style>
+/* FOH Training calendar (30 Nov 2026) — Alessandro Longhi's Send feedback idea (inbox b5d2fd17).
+   Each month: its training calendar (photos / PDFs) and its trainings, each with its attendance.
+   Everything that decides (who may add, what is kept) is in the `tcal` edge function; files are in a private bucket. */
+:root{--vino:#410207;--sab:#e1d3c2;--sabl:#ede5d8;--paper:#F8F4EC;--oro:#C9A84C;--ink:#2C1810;--muted:#4F4535;--ok:#2F5D32;--okbg:#e3efe1;--bad:#8B1A1A;--serif:'Playfair Display',Georgia,serif}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--sabl);color:var(--ink);font:16px/1.5 system-ui,'Segoe UI',sans-serif}
+.wrap{max-width:720px;margin:0 auto;padding:14px 16px 64px}
+h1,h2,h3{font-family:var(--serif);font-weight:500;margin:.2em 0;color:var(--ink)}
+h1{font-size:26px;line-height:1.2}h2{font-size:21px;line-height:1.25}
+.card{background:#fff;border:1px solid rgba(65,2,7,.14);border-top:3px solid var(--oro);padding:16px;margin-top:12px}
+.eyebrow{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:#544418;font-weight:700}
+.hint{font-size:13px;color:var(--muted)}
+input[type=text],input[type=date],input[type=search]{width:100%;border:1px solid #b9ab94;background:#fff;padding:10px 12px;font:inherit;font-size:16px;margin-top:6px;color:var(--ink);height:46px}
+input.code{text-align:center;letter-spacing:.2em;font-size:18px}
+.btn{width:100%;min-height:46px;background:var(--vino);color:var(--paper);border:0;font:inherit;font-size:15px;letter-spacing:.04em;cursor:pointer;margin-top:12px;padding:8px 12px}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.ghost{background:none;color:var(--vino);border:1px solid var(--vino)}
+.btn.sm{width:auto;min-height:40px;font-size:14px;margin-top:10px}
+.link{background:none;border:0;color:var(--vino);text-decoration:underline;font:inherit;font-size:14px;cursor:pointer;padding:8px 0;min-height:40px}
+.top{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--muted);gap:8px}
+.msg{margin-top:10px;font-size:14px;padding:8px 10px;border-left:3px solid var(--bad);background:#fbeeee;color:var(--bad)}
+.okmsg{margin-top:10px;font-size:14px;padding:8px 10px;border-left:3px solid var(--ok);background:var(--okbg);color:var(--ok);font-weight:600}
+.mbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px}
+.mbar h2{flex:1;text-align:center;margin:0}
+.arrow{width:46px;height:46px;border:1px solid var(--vino);background:#fff;color:var(--vino);font-size:22px;cursor:pointer;line-height:1}
+.sec{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.sec .eyebrow{margin:0}
+.files{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:10px}
+.file{position:relative;border:1px solid #cdbfa8;background:var(--paper);display:flex;flex-direction:column;min-height:120px}
+.file button.open{flex:1;border:0;background:none;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center;min-height:120px;font:inherit;color:var(--vino)}
+.file img{display:block;width:100%;height:160px;object-fit:cover;object-position:top}
+.file .pdf{font-family:var(--serif);font-size:22px;padding:24px 8px}
+.file .cap{font-size:12px;color:var(--muted);padding:6px 8px;border-top:1px solid var(--sab);display:flex;justify-content:space-between;align-items:center;gap:6px}
+.file .cap span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file .cap .link{font-size:12px;padding:0 2px;min-height:32px;white-space:nowrap}
+.file.gone{opacity:.55}
+.item{display:flex;gap:12px;align-items:center;width:100%;text-align:left;background:#fff;border:1px solid #cdbfa8;padding:12px;margin-top:8px;font:inherit;color:var(--ink);cursor:pointer}
+.item .d{flex:none;width:52px;text-align:center;border-right:1px solid var(--sab);padding-right:10px}
+.item .d b{display:block;font-family:var(--serif);font-size:22px;font-weight:500;line-height:1;color:var(--vino)}
+.item .d small{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.item .m{flex:1;min-width:0}.item .a{display:block;font-weight:500}.item .b{display:block;font-size:13px;color:var(--muted)}
+.item.gone{opacity:.55}
+.pill{font-size:11px;padding:3px 9px;font-weight:600;white-space:nowrap;letter-spacing:.04em}
+.pill.done{background:var(--okbg);color:var(--ok)}.pill.todo{background:#fff3cf;color:#6b4a00}
+.empty{font-size:14px;color:var(--muted);padding:12px 0 2px}
+.row2{display:grid;grid-template-columns:1fr 2fr;gap:10px}
+@media (max-width:480px){.row2{grid-template-columns:1fr}}
+label.f{display:block;font-size:12px;color:var(--muted);margin-top:10px}
+details{margin-top:12px}summary{cursor:pointer;color:var(--vino);font-size:14px;min-height:32px}
+.who{display:flex;align-items:center;gap:10px;padding:10px 4px;border-bottom:1px solid var(--sab);cursor:pointer;font-size:15px}
+.who input{width:22px;height:22px;accent-color:var(--vino);flex:none}
+.who small{margin-left:auto;font-size:12px;color:var(--muted);text-align:right}
+.who.off{opacity:.5;cursor:default}
+.sticky{position:sticky;bottom:0;background:var(--paper);border-top:2px solid var(--oro);padding:8px 12px 10px;margin:12px -16px -16px;display:flex;gap:10px;align-items:center}
+.sticky .btn{margin-top:0}
+.sticky .n{flex:none;font-size:14px;color:var(--muted)}
+.confirm{margin-top:10px;padding:10px 12px;background:#fbeeee;border-left:3px solid var(--bad);font-size:14px}
+.confirm .btn{background:var(--bad)}
+#view{position:fixed;inset:0;z-index:50;background:rgba(20,4,6,.94);display:none;flex-direction:column}
+#view.on{display:flex}
+#view .vt{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 12px;color:var(--paper);font-size:14px}
+#view .vt a,#view .vt button{color:var(--oro);background:none;border:1px solid var(--oro);padding:8px 12px;font:inherit;font-size:13px;text-decoration:none;cursor:pointer}
+#view .vb{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;text-align:center}
+#view img{max-width:100%;height:auto;background:#fff}
+</style>
+</head><body><div class="wrap"><div id="app"><div class="card"><div class="hint">Loading…</div></div></div></div>
+<div id="view"><div class="vt"><span id="vname"></span><span style="display:flex;gap:8px"><a id="vopen" target="_blank" rel="noopener">Open full size</a><button id="vclose">Close</button></span></div><div class="vb"><img id="vimg" alt=""></div></div>
+<script>
+var FN = 'https://paoaivwtkzujmrgrfjuq.supabase.co/functions/v1/tcal';
+var KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBhb2Fpdnd0a3p1am1yZ3JmanVxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODEwNzAxMzAsImV4cCI6MjA5NjY0NjEzMH0.VynG9PBeIaqRG2lkMEuzskkcB11EhR-UfO9eGYsaUxk';
+var WHO = 'foh-tcal-who';
+var MAX_PX = 2400, QUALITY = 0.85, MAX_BYTES = 20 * 1024 * 1024;
+var S = { emp:'', jwt:'', me:null, err:'', month:'', data:null, tr:null, staff:null, ask:'', note:'', busy:false };
+var app = document.getElementById('app');
+
+function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function call(body){
+  body.emp = S.emp; body.jwt = S.jwt;
+  return fetch(FN, { method:'POST', headers:{ 'Content-Type':'application/json', apikey:KEY, Authorization:'Bearer '+KEY }, body:JSON.stringify(body), cache:'no-store' })
+    .then(function(r){ return r.json().catch(function(){ return { ok:false, error:'error' }; }); })
+    .catch(function(){ return { ok:false, error:'net' }; });
+}
+function say(e){
+  return ({ no_emp:'That Employee ID is not on the FOH staff list.', no_login:'Enter your Employee ID.', net:'No connection. Nothing was lost; try again.',
+    not_manager:'Only a manager can do that.', bad_type:'Use a photo or a PDF.', too_big:'That file is too big (20 MB at most).',
+    no_title:'Give the training a name.', bad_day:'Pick a day in this month.', save:'It did not save. Try again.', no_file:'The file did not arrive. Try again.' })[e] || 'Something went wrong. Try again.';
+}
+function appToken(){
+  try{ for(var i = 0; i < localStorage.length; i++){ var k = localStorage.key(i);
+    if(/^sb-.*-auth-token$/.test(k)){ var v = JSON.parse(localStorage.getItem(k) || 'null'); var t = v && (v.access_token || (v.currentSession && v.currentSession.access_token)); if(t) return t; } } }catch(e){}
+  return '';
+}
+function remembered(){ try{ return sessionStorage.getItem(WHO) || ''; }catch(e){ return ''; } }
+function remember(v){ try{ if(v) sessionStorage.setItem(WHO, v); else sessionStorage.removeItem(WHO); }catch(e){} }
+function monthName(m){ var p = m.split('-'); return new Date(Date.UTC(+p[0], +p[1]-1, 1)).toLocaleDateString('en-GB', { month:'long', year:'numeric', timeZone:'UTC' }); }
+function shift(m, n){ var p = m.split('-'); var d = new Date(Date.UTC(+p[0], +p[1]-1+n, 1)); return d.toISOString().slice(0,7); }
+function lastDay(m){ var p = m.split('-'); return m + '-' + ('0' + new Date(Date.UTC(+p[0], +p[1], 0)).getUTCDate()).slice(-2); }
+function dayParts(ymd){ var p = ymd.split('-'); var d = new Date(Date.UTC(+p[0], +p[1]-1, +p[2])); return { n:+p[2], w:d.toLocaleDateString('en-GB', { weekday:'short', timeZone:'UTC' }), long:d.toLocaleDateString('en-GB', { weekday:'long', day:'numeric', month:'long', timeZone:'UTC' }) }; }
+function dmyt(iso){ return new Date(iso).toLocaleString('en-GB', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit', timeZone:'Asia/Dubai' }); }
+function plural(n, w){ return n + ' ' + w + (n === 1 ? '' : 's'); }
+
+/* ---------- the door ---------- */
+function boot(){ var q = (location.search.match(/[?&]m=(\d{4}-\d{2})(?:&|$)/) || [])[1]; if(q) S.month = q; S.emp = remembered(); S.jwt = appToken(); if(S.emp) return signIn(S.emp); door(); }
+function door(){
+  app.innerHTML = '<div class="card" style="text-align:center"><div class="eyebrow">Roberto&rsquo;s</div><h1>Training calendar</h1>' +
+    '<p class="hint">Enter your Employee ID to open it.</p>' +
+    '<input class="code" id="id" type="text" inputmode="numeric" autocomplete="off" placeholder="Employee ID">' +
+    (S.err ? '<div class="msg" role="alert">' + esc(S.err) + '</div>' : '') + '<button class="btn" id="go">Open</button>' +
+    (S.jwt ? '<button class="btn ghost" id="mgr">I am signed in to the app as a manager</button>' : '') + '</div>';
+  S.err = '';
+  var i = document.getElementById('id'); setTimeout(function(){ try{ i.focus(); }catch(e){} }, 50);
+  document.getElementById('go').onclick = function(){ var v = i.value.trim(); if(!v){ S.err = 'Enter your Employee ID.'; return door(); } signIn(v); };
+  i.addEventListener('keydown', function(e){ if(e.key === 'Enter') document.getElementById('go').click(); });
+  var m = document.getElementById('mgr'); if(m) m.onclick = function(){ signIn(''); };
+}
+function signIn(emp){
+  S.emp = emp;
+  app.innerHTML = '<div class="card"><div class="hint">Opening…</div></div>';
+  call({ action:'me' }).then(function(r){
+    if(!r.ok){ remember(''); S.emp = ''; S.err = say(r.error); return door(); }
+    remember(emp); S.me = r; S.month = S.month || r.today; openMonth(S.month);
+  });
+}
+function signOut(){ remember(''); S.emp = ''; S.me = null; S.data = null; S.tr = null; door(); }
+
+/* ---------- a month ---------- */
+function openMonth(m){
+  S.month = m; S.tr = null; S.ask = '';
+  app.innerHTML = head() + '<div class="card"><div class="hint">Opening ' + esc(monthName(m)) + '…</div></div>';
+  bindHead();
+  return call({ action:'month', month:m }).then(function(r){
+    if(!r.ok){ app.innerHTML = head() + '<div class="msg">' + esc(say(r.error)) + '</div>'; bindHead(); return; }
+    S.data = r; drawMonth();
+  });
+}
+function head(){
+  return '<div class="top"><span>' + esc(S.me.name) + (S.me.manage ? ' &middot; manager' : '') + '</span><button class="link" id="out">Not you?</button></div>' +
+    '<div class="mbar"><button class="arrow" id="prev" aria-label="Month before">&lsaquo;</button><h2>' + esc(monthName(S.month)) + '</h2><button class="arrow" id="next" aria-label="Month after">&rsaquo;</button></div>';
+}
+function bindHead(){
+  document.getElementById('out').onclick = signOut;
+  document.getElementById('prev').onclick = function(){ openMonth(shift(S.month, -1)); };
+  document.getElementById('next').onclick = function(){ openMonth(shift(S.month, 1)); };
+}
+function fileTile(f, removable){
+  var img = /^image\//.test(f.mime || '') && f.url;
+  var inner = f.removed ? '<span class="hint">Removed</span>' : img ? '<img loading="lazy" src="' + esc(f.url) + '" alt="' + esc(f.name || 'Photo') + '">' : '<span class="pdf">PDF</span>';
+  return '<div class="file' + (f.removed ? ' gone' : '') + '"><button class="open" data-open="' + esc(f.id) + '"' + (f.removed ? ' disabled' : '') + '>' + inner + '</button>' +
+    '<div class="cap"><span>' + esc(f.name || (img ? 'Photo' : 'PDF')) + '</span>' +
+    (removable ? (f.removed ? '<button class="link" data-back="file:' + esc(f.id) + '">Put back</button>' : '<button class="link" data-rm="file:' + esc(f.id) + '">Remove</button>') : '') +
+    '</div></div>';
+}
+function drawMonth(){
+  var d = S.data, mg = S.me.manage;
+  var cals = d.calendars.filter(function(f){ return !f.removed; }), calsGone = d.calendars.filter(function(f){ return f.removed; });
+  var trs = d.trainings.filter(function(t){ return !t.removed; }), trsGone = d.trainings.filter(function(t){ return t.removed; });
+  var h = head();
+  if(S.note){ h += '<div class="okmsg">' + esc(S.note) + '</div>'; S.note = ''; }
+  // the calendar
+  h += '<div class="card"><div class="sec"><div class="eyebrow">Calendar</div></div>';
+  h += cals.length ? '<div class="files">' + cals.map(function(f){ return fileTile(f, mg); }).join('') + '</div>'
+                   : '<div class="empty">No calendar for ' + esc(monthName(S.month)) + ' yet.</div>';
+  if(mg) h += '<button class="btn sm" id="addcal">+ Add the calendar (photo or PDF)</button><input type="file" id="calfile" accept="image/*,application/pdf" multiple hidden><div id="calmsg"></div>';
+  if(mg && calsGone.length) h += '<details><summary>Removed (' + calsGone.length + ')</summary><div class="files">' + calsGone.map(function(f){ return fileTile(f, true); }).join('') + '</div></details>';
+  h += '</div>';
+  // the trainings
+  h += '<div class="card"><div class="sec"><div class="eyebrow">Trainings</div><span class="hint">' + plural(trs.length, 'training') + '</span></div>';
+  h += trs.length ? trs.map(trRow).join('') : '<div class="empty">No trainings for ' + esc(monthName(S.month)) + ' yet.</div>';
+  if(mg){
+    h += '<details id="addtr"' + (S.ask === 'addtr' ? ' open' : '') + '><summary>+ Add a training</summary>' +
+      '<div class="row2"><div><label class="f" for="trday">Day</label><input type="date" id="trday" min="' + S.month + '-01" max="' + lastDay(S.month) + '"></div>' +
+      '<div><label class="f" for="trtitle">Training</label><input type="text" id="trtitle" maxlength="160" placeholder="e.g. Wine service"></div></div>' +
+      '<div id="trmsg"></div><button class="btn" id="trsave">Add the training</button></details>';
+    if(trsGone.length) h += '<details><summary>Removed (' + trsGone.length + ')</summary>' + trsGone.map(trRow).join('') + '</details>';
+  }
+  h += '</div>';
+  // months that have something
+  var others = (S.me.months || []).filter(function(x){ return x.month !== S.month; });
+  if(others.length) h += '<details><summary>Other months</summary>' + others.map(function(x){
+    return '<button class="item" data-month="' + esc(x.month) + '"><span class="m"><span class="a">' + esc(monthName(x.month)) + '</span><span class="b">' +
+      (x.calendars ? 'Calendar' : 'No calendar') + ' &middot; ' + plural(x.trainings, 'training') + '</span></span><span aria-hidden="true">&rsaquo;</span></button>'; }).join('') + '</details>';
+  app.innerHTML = h;
+  bindHead(); bindFiles(d.calendars);
+  app.querySelectorAll('[data-tr]').forEach(function(b){ b.onclick = function(){ openTraining(b.getAttribute('data-tr')); }; });
+  app.querySelectorAll('[data-month]').forEach(function(b){ b.onclick = function(){ openMonth(b.getAttribute('data-month')); }; });
+  if(mg){
+    var inp = document.getElementById('calfile');
+    document.getElementById('addcal').onclick = function(){ inp.click(); };
+    inp.onchange = function(){ upload(inp.files, 'calendar', null, document.getElementById('calmsg'), function(n){ S.note = plural(n, 'file') + ' added to the ' + monthName(S.month) + ' calendar.'; refreshMe().then(function(){ openMonth(S.month); }); }); };
+    document.getElementById('trsave').onclick = addTraining;
+  }
+}
+function trRow(t){
+  var dp = t.day ? dayParts(t.day) : null, sheets = t.files.filter(function(f){ return !f.removed; }).length;
+  var b = [];
+  if(t.count) b.push(plural(t.count, 'name'));
+  if(sheets) b.push(plural(sheets, 'attendance sheet'));
+  if(!b.length) b.push('No attendance yet');
+  var pill = t.mine ? '<span class="pill done">You attended</span>' : '';
+  return '<button class="item' + (t.removed ? ' gone' : '') + '" data-tr="' + esc(t.id) + '"><span class="d">' + (dp ? '<b>' + dp.n + '</b><small>' + esc(dp.w) + '</small>' : '<small>No day</small>') + '</span>' +
+    '<span class="m"><span class="a">' + esc(t.title) + '</span><span class="b">' + esc(b.join(' · ')) + (t.removed ? ' · removed' : '') + '</span></span>' + pill + '<span aria-hidden="true">&rsaquo;</span></button>';
+}
+function addTraining(){
+  var day = document.getElementById('trday').value, title = document.getElementById('trtitle').value.trim(), msg = document.getElementById('trmsg');
+  if(!title){ msg.innerHTML = '<div class="msg">' + esc(say('no_title')) + '</div>'; return; }
+  var btn = document.getElementById('trsave'); btn.disabled = true; btn.textContent = 'Adding…';
+  call({ action:'training_add', month:S.month, day:day, title:title }).then(function(r){
+    if(!r.ok){ btn.disabled = false; btn.textContent = 'Add the training'; msg.innerHTML = '<div class="msg">' + esc(say(r.error)) + '</div>'; return; }
+    S.note = '“' + title + '” added.'; refreshMe().then(function(){ openMonth(S.month); });
+  });
+}
+function refreshMe(){ return call({ action:'me' }).then(function(r){ if(r.ok) S.me = r; }); }
+
+/* ---------- one training ---------- */
+function trOf(id){ return (S.data.trainings || []).filter(function(t){ return t.id === id; })[0]; }
+function openTraining(id){
+  S.tr = id; S.ask = '';
+  var t = trOf(id); if(!t) return openMonth(S.month);
+  drawTraining();
+  if(S.me.manage && !S.staff) call({ action:'staff' }).then(function(r){ if(r.ok){ S.staff = r.staff; if(S.tr === id) drawTraining(); } });
+}
+function reloadTraining(note){
+  return call({ action:'month', month:S.month }).then(function(r){ if(r.ok) S.data = r; S.note = note || ''; if(trOf(S.tr)) drawTraining(); else openMonth(S.month); });
+}
+function drawTraining(){
+  var t = trOf(S.tr), mg = S.me.manage, dp = t.day ? dayParts(t.day) : null;
+  var files = t.files.filter(function(f){ return !f.removed; }), gone = t.files.filter(function(f){ return f.removed; });
+  var h = '<div class="top"><button class="link" id="back">&lsaquo; ' + esc(monthName(S.month)) + '</button><span>' + esc(S.me.name) + '</span></div>';
+  if(S.note){ h += '<div class="okmsg">' + esc(S.note) + '</div>'; S.note = ''; }
+  h += '<div class="card"><div class="eyebrow">' + esc(dp ? dp.long : 'No day set') + '</div><h1>' + esc(t.title) + '</h1>' +
+    (t.mine ? '<span class="pill done">You attended</span>' : '') +
+    '<div class="hint" style="margin-top:6px">' + (t.count ? plural(t.count, 'person') + ' marked as attended' : 'Nobody marked as attended yet') + '</div>';
+  if(mg){
+    h += '<details' + (S.ask === 'edit' ? ' open' : '') + '><summary>Change the day or the name</summary><div class="row2"><div><label class="f" for="eday">Day</label><input type="date" id="eday" min="' + S.month + '-01" max="' + lastDay(S.month) + '" value="' + esc(t.day || '') + '"></div>' +
+      '<div><label class="f" for="etitle">Training</label><input type="text" id="etitle" maxlength="160" value="' + esc(t.title) + '"></div></div><div id="emsg"></div><button class="btn" id="esave">Save</button></details>';
+  }
+  h += '</div>';
+  // attendance sheets
+  h += '<div class="card"><div class="eyebrow">Attendance sheets</div>' +
+    (files.length ? '<div class="files">' + files.map(function(f){ return fileTile(f, mg); }).join('') + '</div>' : '<div class="empty">No attendance sheet yet.</div>');
+  if(mg) h += '<button class="btn sm" id="addatt">+ Add the attendance sheet (photo or PDF)</button><input type="file" id="attfile" accept="image/*,application/pdf" multiple hidden><div id="attmsg"></div>';
+  if(mg && gone.length) h += '<details><summary>Removed (' + gone.length + ')</summary><div class="files">' + gone.map(function(f){ return fileTile(f, true); }).join('') + '</div></details>';
+  h += '</div>';
+  // who attended (managers tick; the team sees only its own mark)
+  if(mg){
+    h += '<div class="card"><div class="eyebrow">Who attended</div>';
+    if(!S.staff) h += '<div class="hint" style="margin-top:8px">Loading the team…</div>';
+    else {
+      var on = {}; (t.attended || []).forEach(function(a){ on[String(a.emp)] = 1; });
+      h += '<input type="search" id="wsearch" placeholder="Find a name" autocomplete="off"><div id="wlist">' + S.staff.map(function(s){
+        var ok = !!s.emp;
+        return '<label class="who' + (ok ? '' : ' off') + '" data-name="' + esc(s.name.toLowerCase()) + '"><input type="checkbox" value="' + esc(s.emp) + '"' + (on[s.emp] ? ' checked' : '') + (ok ? '' : ' disabled') + '>' +
+          '<span>' + esc(s.name) + '</span><small>' + esc(ok ? s.section : 'no Employee ID') + '</small></label>'; }).join('') + '</div>' +
+        '<div id="wmsg"></div><div class="sticky"><span class="n" id="wcount"></span><button class="btn" id="wsave">Save who attended</button></div>';
+    }
+    h += '</div>';
+    h += '<div class="card">' + (t.removed
+      ? '<button class="btn ghost" data-back="training:' + esc(t.id) + '">Put this training back</button>'
+      : (S.ask === 'rmtr' ? '<div class="confirm">Remove “' + esc(t.title) + '” from ' + esc(monthName(S.month)) + '? Its attendance is kept and a manager can put it back.<button class="btn" id="rmyes">Remove it</button><button class="btn ghost" id="rmno">Keep it</button></div>'
+                          : '<button class="link" id="rmtr">Remove this training</button>')) + '</div>';
+  }
+  app.innerHTML = h;
+  document.getElementById('back').onclick = function(){ S.tr = null; drawMonth(); };
+  bindFiles(t.files);
+  if(!mg) return;
+  var inp = document.getElementById('attfile');
+  document.getElementById('addatt').onclick = function(){ inp.click(); };
+  inp.onchange = function(){ upload(inp.files, 'attendance', t.id, document.getElementById('attmsg'), function(n){ reloadTraining(plural(n, 'attendance sheet') + ' added.'); }); };
+  document.getElementById('esave').onclick = function(){
+    var title = document.getElementById('etitle').value.trim(), day = document.getElementById('eday').value;
+    if(!title){ document.getElementById('emsg').innerHTML = '<div class="msg">' + esc(say('no_title')) + '</div>'; return; }
+    this.disabled = true;
+    call({ action:'training_edit', id:t.id, title:title, day:day }).then(function(r){
+      if(!r.ok){ S.ask = 'edit'; drawTraining(); document.getElementById('emsg').innerHTML = '<div class="msg">' + esc(say(r.error)) + '</div>'; return; }
+      reloadTraining('Saved.');
+    });
+  };
+  var rm = document.getElementById('rmtr'); if(rm) rm.onclick = function(){ S.ask = 'rmtr'; drawTraining(); };
+  var no = document.getElementById('rmno'); if(no) no.onclick = function(){ S.ask = ''; drawTraining(); };
+  var yes = document.getElementById('rmyes'); if(yes) yes.onclick = function(){
+    yes.disabled = true;
+    call({ action:'remove', what:'training', id:t.id }).then(function(r){ if(!r.ok){ yes.disabled = false; return; } S.note = '“' + t.title + '” removed. A manager can put it back under Removed.'; refreshMe().then(function(){ openMonth(S.month); }); });
+  };
+  if(S.staff){
+    var list = document.getElementById('wlist'), count = document.getElementById('wcount');
+    var recount = function(){ var n = list.querySelectorAll('input:checked').length; count.textContent = plural(n, 'person'); };
+    recount(); list.onchange = recount;
+    document.getElementById('wsearch').oninput = function(){ var q = this.value.trim().toLowerCase();
+      list.querySelectorAll('.who').forEach(function(l){ l.style.display = !q || l.getAttribute('data-name').indexOf(q) >= 0 ? '' : 'none'; }); };
+    document.getElementById('wsave').onclick = function(){
+      var b = this, emps = [].map.call(list.querySelectorAll('input:checked'), function(x){ return x.value; });
+      b.disabled = true; b.textContent = 'Saving…';
+      call({ action:'attend', id:t.id, emps:emps }).then(function(r){
+        if(!r.ok){ b.disabled = false; b.textContent = 'Save who attended'; document.getElementById('wmsg').innerHTML = '<div class="msg">' + esc(say(r.error)) + '</div>'; return; }
+        reloadTraining(plural(r.count, 'person') + ' marked as attended.');
+      });
+    };
+  }
+}
+
+/* ---------- files: open, remove, put back ---------- */
+function bindFiles(files){
+  var by = {}; (files || []).forEach(function(f){ by[f.id] = f; });
+  app.querySelectorAll('[data-open]').forEach(function(b){ b.onclick = function(){ var f = by[b.getAttribute('data-open')]; if(f) view(f); }; });
+  app.querySelectorAll('[data-rm],[data-back]').forEach(function(b){ b.onclick = function(){
+    var back = b.hasAttribute('data-back'), v = (b.getAttribute('data-rm') || b.getAttribute('data-back')).split(':');
+    b.disabled = true; b.textContent = back ? 'Putting back…' : 'Removing…';
+    call({ action:'remove', what:v[0], id:v[1], back:back }).then(function(r){
+      if(!r.ok){ b.disabled = false; b.textContent = back ? 'Put back' : 'Remove'; return; }
+      var note = back ? 'Put back.' : 'Removed. A manager can put it back under Removed.';
+      if(S.tr && v[0] === 'file') reloadTraining(note);
+      else { S.note = note; refreshMe().then(function(){ if(S.tr && v[0] === 'training') reloadTraining(note); else openMonth(S.month); }); }
+    });
+  }; });
+}
+var V = document.getElementById('view');
+function view(f){
+  if(!f.url) return;
+  if(!/^image\//.test(f.mime || '')){ window.open(f.url, '_blank', 'noopener'); return; }
+  document.getElementById('vname').textContent = f.name || 'Photo';
+  document.getElementById('vimg').src = f.url;
+  document.getElementById('vopen').href = f.url;
+  V.classList.add('on');
+}
+document.getElementById('vclose').onclick = function(){ V.classList.remove('on'); document.getElementById('vimg').src = ''; };
+
+/* ---------- upload: shrink photos on the phone, send straight to the private store, then record it ---------- */
+function shrink(file){
+  if(!/^image\/(jpeg|png|webp|heic|heif)$/.test(file.type) || typeof createImageBitmap !== 'function') return Promise.resolve(file);
+  return createImageBitmap(file, { imageOrientation:'from-image' }).then(function(bmp){
+    var scale = Math.min(1, MAX_PX / Math.max(bmp.width, bmp.height));
+    if(scale === 1 && file.type === 'image/jpeg' && file.size < 2.5e6){ bmp.close && bmp.close(); return file; }
+    var cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(bmp.width * scale)); cv.height = Math.max(1, Math.round(bmp.height * scale));
+    cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height); bmp.close && bmp.close();
+    return new Promise(function(res){ cv.toBlob(function(b){ res(b || file); }, 'image/jpeg', QUALITY); });
+  }).catch(function(){ return file; });   // a picture this browser cannot read goes up as it is
+}
+function upload(list, kind, trainingId, box, done){
+  var files = [].slice.call(list || []); if(!files.length || S.busy) return;
+  S.busy = true; var n = 0, i = 0;
+  var show = function(t, bad){ box.innerHTML = '<div class="' + (bad ? 'msg' : 'hint') + '" style="margin-top:8px">' + esc(t) + '</div>'; };
+  var next = function(){
+    if(i >= files.length){ S.busy = false; if(n) done(n); return; }
+    var f = files[i++], label = files.length > 1 ? ' (' + i + ' of ' + files.length + ')' : '';
+    var isPdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+    if(!isPdf && !/^image\//.test(f.type)){ S.busy = false; show(f.name + ': ' + say('bad_type'), true); return; }
+    show('Getting it ready' + label + '…');
+    (isPdf ? Promise.resolve(f) : shrink(f)).then(function(blob){
+      var mime = isPdf ? 'application/pdf' : (blob.type || f.type);
+      if(blob.size > MAX_BYTES){ throw { e:'too_big' }; }
+      show('Uploading' + label + '…');
+      return call({ action:'upload_url', month:S.month, kind:kind, mime:mime, bytes:blob.size }).then(function(r){
+        if(!r.ok) throw { e:r.error };
+        return fetch(r.url, { method:'PUT', headers:{ 'Content-Type':mime, 'x-upsert':'false' }, body:blob }).then(function(up){
+          if(!up.ok) throw { e:'save' };
+          return call({ action:'add_file', month:S.month, kind:kind, training_id:trainingId, path:r.path, name:f.name, mime:mime, bytes:blob.size });
+        });
+      }).then(function(r){ if(!r.ok) throw { e:r.error }; n++; next(); });
+    }).catch(function(x){ S.busy = false; show((files.length > 1 ? f.name + ': ' : '') + say(x && x.e || 'net') + (n ? ' ' + plural(n, 'file') + ' already added.' : ''), true); if(n) setTimeout(function(){ done(n); }, 2500); });
+  };
+  next();
+}
+
+boot();
+</script>
+</body></html>
