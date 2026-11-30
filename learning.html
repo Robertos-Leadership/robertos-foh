@@ -95,7 +95,8 @@ function call(body){
 function say(e){
   return ({ no_emp:'That Employee ID is not on the FOH staff list.', coming_soon:'This topic is not open yet. It is waiting to be checked.', not_ready:'The test cannot be built right now. Try again in a minute.',
     stale:'That answer arrived late. The test carried on.', net:'No connection. Nothing was lost; try again.', no_attempt:'That test is no longer open.',
-    not_checker:'Only the person who checks this topic can do that.', not_admin:'Only an Admin can do that.', not_sommelier:'Only a sommelier or an Admin can change the wine list.', no_edition:'That wine list does not exist.', not_manager:'Sign in to the FOH app as a manager to see the team.', state:'That topic has already moved on. Reload.' })[e] || 'Something went wrong. Try again.';
+    not_checker:'Only the person who checks this topic can do that.', not_admin:'Only an Admin can do that.', not_sommelier:'Only a sommelier or an Admin can change the wine list.', no_edition:'That wine list does not exist.', not_manager:'Sign in to the FOH app as a manager to see the team.', state:'That topic has already moved on. Reload.',
+    study_first:'You have used your 3 tries. Go through the whole topic again to get 3 more.', too_fast:'Give every card a few seconds. Go through it again from where you are.', no_study:'That walk-through is no longer open. Start it again.' })[e] || 'Something went wrong. Try again.';
 }
 function mmss(ms){ var s = Math.round(ms/1000); return Math.floor(s/60) + ':' + ('0'+(s%60)).slice(-2); }
 function dmy(iso){ return new Date(iso).toLocaleDateString('en-GB', { day:'numeric', month:'short', year:'numeric', timeZone:'Asia/Dubai' }); }
@@ -148,15 +149,17 @@ function signIn(emp){
 function chip(t){
   if(!t.open) return '<span class="tag soon">Coming soon</span>';
   if(t.state === 'passed') return '<span class="tag ok">Passed</span>';
+  if(t.locked) return '<span class="tag warn">Study first</span>';
   if(t.state === 'expired') return '<span class="tag warn">Renew</span>';
   if(t.state === 'tried') return '<span class="tag warn">Not passed yet</span>';
   return t.required ? '<span class="tag warn">To do</span>' : '';
 }
 function line(t){
   if(!t.open) return 'Waiting to be checked before the team sees it.';
+  if(t.locked) return '3 tries used' + (t.best ? ' · best ' + t.best.score + '/' + (t.n || 5) : '') + '. Tap to go through the whole topic again, then you get 3 more tries.';
   if(t.state === 'passed') return 'Passed ' + dmy(t.passed_at) + (t.best ? ' · best ' + t.best.score + '/' + (t.n || 5) + ' in ' + mmss(t.best.ms) : '') + (t.expires ? ' · valid until ' + dmy(t.expires) : '');
   if(t.state === 'expired') return 'Passed ' + dmy(t.passed_at) + ' · expired ' + dmy(t.expires) + ', take it again';
-  if(t.state === 'tried') return t.tries + (t.tries === 1 ? ' try' : ' tries') + ' · best ' + (t.best ? t.best.score : 0) + '/' + (t.n || 5) + ' · you need ' + (t.need || 4);
+  if(t.state === 'tried') return t.tries + (t.tries === 1 ? ' try' : ' tries') + ' · best ' + (t.best ? t.best.score : 0) + '/' + (t.n || 5) + ' · you need ' + (t.need || 4) + (t.tries_left != null && t.tries_left < 3 ? ' · ' + t.tries_left + ' left' : '');
   return t.blurb || '';
 }
 function home(){
@@ -172,7 +175,7 @@ function home(){
       (req.length ? (todo ? '<p class="hint">' + todo + ' still to do.</p>' : req.some(function(t){ return t.open; }) ? '<p class="hint good">You are up to date.</p>' : '<p class="hint">Nothing is open yet. These topics are waiting to be checked.</p>') : '<p class="hint">Your manager has not given you a test yet. You can still take any test below.</p>') +
       req.map(topicBtn).join('') + '</div>';
     if(opt.length) h += '<div class="card"><div class="eyebrow">' + (req.length ? 'Also open to you' : 'Open to you') + '</div>' + opt.map(topicBtn).join('') + '</div>';
-    h += '<p class="hint" style="padding:0 6px">Questions one at a time, each with its own timer. Pass with 80%: 4 of 5, or 12 of 15 for Wine. You can take a test again as often as you like; your best score is kept.</p>';
+    h += '<p class="hint" style="padding:0 6px">Questions one at a time, each with its own timer. Pass with 80%: 4 of 5, or 12 of 15 for Wine. You have 3 tries. After 3 without a pass, you go through the whole topic again in here and get 3 more. Your best score is kept.</p>';
   }
   var rv = me.review || [];
   if(rv.length){
@@ -189,7 +192,7 @@ function home(){
   if(me.wine_editor) h += '<button class="btn ghost" id="wines">Wine list for the Wine test</button>';
   h += '<div class="foot"><button class="link" id="out">Not you? Use another Employee ID</button></div>';
   app.innerHTML = h;
-  Array.prototype.forEach.call(document.querySelectorAll('[data-topic]'), function(b){ b.onclick = function(){ begin(b.dataset.topic); }; });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-topic]'), function(b){ b.onclick = function(){ if(b.dataset.locked) study(b.dataset.topic); else begin(b.dataset.topic); }; });
   Array.prototype.forEach.call(document.querySelectorAll('[data-sample]'), function(b){ b.onclick = function(){ sample(b.dataset.sample); }; });
   Array.prototype.forEach.call(document.querySelectorAll('[data-act]'), function(b){
     b.onclick = function(){ if(b.dataset.act === 'reopen' && !confirm('Take this topic off the team? Staff will not see it until it is checked and approved again.')) return; b.disabled = true; call({ action:b.dataset.act, topic:b.dataset.t, emp:S.emp, jwt:S.jwt }).then(function(r){ if(!r.ok) S.err = say(r.error); signIn(S.emp); }); };
@@ -199,7 +202,7 @@ function home(){
   document.getElementById('out').onclick = function(){ remember(''); S.me = null; S.emp = ''; door(); };
 }
 function topicBtn(t){
-  return '<button class="topic" data-topic="' + t.key + '"' + (t.open ? '' : ' disabled') + '><b>' + esc(t.name) + '</b> ' + chip(t) + '<div class="hint">' + esc(line(t)) + '</div></button>';
+  return '<button class="topic" data-topic="' + t.key + '"' + (t.locked ? ' data-locked="1"' : '') + (t.open ? '' : ' disabled') + '><b>' + esc(t.name) + '</b> ' + chip(t) + '<div class="hint">' + esc(line(t)) + '</div></button>';
 }
 
 /* ---------- a test ---------- */
@@ -207,9 +210,59 @@ function begin(topic){
   if(S.busy) return; S.busy = true;
   call({ action:'start', emp:S.emp, topic:topic }).then(function(r){
     S.busy = false;
-    if(!r.ok){ S.err = say(r.error); return signIn(S.emp); }
+    if(!r.ok){ if(r.error === 'study_first') return study(topic); S.err = say(r.error); return signIn(S.emp); }
     show(r);
   });
+}
+
+/* ---------- 3 tries, then go through the whole topic again (Alessandro, 30 Nov 2026) ---------- */
+// One card per dish or wine, each on screen for a few seconds; the server checks the time and then gives 3 more tries.
+function study(topic){
+  if(S.busy) return; S.busy = true;
+  call({ action:'study', emp:S.emp, topic:topic }).then(function(r){
+    S.busy = false;
+    if(!r.ok){ S.err = say(r.error); return signIn(S.emp); }
+    var k = 'foh-study-' + r.study, i = 0;
+    try{ i = Math.min(r.cards.length - 1, Math.max(0, parseInt(sessionStorage.getItem(k), 10) || 0)); }catch(e){}
+    S.study = { r:r, i:i, key:k }; studyDraw();
+  });
+}
+function studyDraw(){
+  var st = S.study, r = st.r, c = r.cards[st.i], last = st.i === r.cards.length - 1;
+  try{ sessionStorage.setItem(st.key, String(st.i)); }catch(e){}
+  var h = '<div class="top"><button class="link" id="back">‹ Leave</button><span class="lvl">' + esc(r.topic_name) + '</span><span>' + (st.i + 1) + ' of ' + r.cards.length + '</span></div>' +
+    '<div class="bar"><i style="width:' + ((st.i + 1) / r.cards.length * 100) + '%"></i></div>' +
+    (st.i === 0 ? '<div class="flag">You have used your 3 tries. Go through every card of ' + esc(r.topic_name) + ' to get 3 more.</div>' : '') +
+    '<div class="card"><div class="eyebrow">' + esc(c.sub || '') + '</div><h2>' + esc(c.title) + '</h2>' +
+    c.parts.map(function(p){ return '<div class="ans"><b>' + esc(p[0]) + '</b><br>' + esc(p[1]) + '</div>'; }).join('') +
+    (S.err ? '<div class="msg" role="alert">' + esc(S.err) + '</div>' : '') +
+    '<button class="btn" id="next" disabled>' + (last ? 'I have been through it all' : 'Next') + '</button>' +
+    (st.i > 0 ? '<button class="link" id="prev">‹ Previous</button>' : '') + '</div>';
+  S.err = '';
+  app.innerHTML = h; window.scrollTo(0, 0);
+  var nx = document.getElementById('next'), wait = Math.ceil(r.min_ms / 1000);
+  nx.textContent = (last ? 'I have been through it all' : 'Next') + ' (' + wait + ')';
+  clearInterval(S.t);
+  S.t = setInterval(function(){
+    wait--;
+    if(wait > 0){ nx.textContent = (last ? 'I have been through it all' : 'Next') + ' (' + wait + ')'; return; }
+    clearInterval(S.t); nx.disabled = false; nx.textContent = last ? 'I have been through it all' : 'Next';
+  }, 1000);
+  nx.onclick = function(){
+    if(!last){ st.i++; return studyDraw(); }
+    nx.disabled = true;
+    call({ action:'study_done', emp:S.emp, study:r.study }).then(function(x){
+      if(!x.ok){ S.err = say(x.error); if(x.error === 'no_study'){ S.study = null; return signIn(S.emp); } return studyDraw(); }
+      try{ sessionStorage.removeItem(st.key); }catch(e){}
+      S.study = null; S.err = '';
+      app.innerHTML = '<div class="card" style="text-align:center"><div class="eyebrow">' + esc(r.topic_name) + '</div><h2>Done. You have ' + x.tries_left + ' new tries.</h2>' +
+        '<button class="btn" id="go">Take the test now</button><button class="btn ghost" id="home">Later</button></div>';
+      document.getElementById('go').onclick = function(){ begin(r.topic); };
+      document.getElementById('home').onclick = function(){ signIn(S.emp); };
+    });
+  };
+  var pv = document.getElementById('prev'); if(pv) pv.onclick = function(){ clearInterval(S.t); st.i--; studyDraw(); };
+  document.getElementById('back').onclick = function(){ clearInterval(S.t); S.study = null; signIn(S.emp); };
 }
 function show(r){
   S.cur = r; S.pick = r.q.type === 'multi' ? [] : r.q.type === 'match' ? r.q.lefts.map(function(){ return null; }) : null; S.away = 0;
@@ -289,6 +342,7 @@ function result(R){
   clearInterval(S.t); S.cur = null;
   var h = '<div class="card" style="text-align:center"><div class="eyebrow">' + esc(R.topic_name) + ' · ' + esc(R.name || '') + '</div>' +
     '<div class="big">' + R.score + ' / ' + R.total + '</div><div class="chip">' + (R.passed ? 'Passed' : 'Not passed &mdash; ' + R.pass_mark + ' needed') + '</div>' +
+    (!R.passed && R.tries_left != null ? '<p class="hint">' + (R.locked ? 'That was your 3rd try. Go through the whole topic again to get 3 more.' : R.tries_left + (R.tries_left === 1 ? ' try left' : ' tries left') + ' before you go through the topic again.') + '</p>' : '') +
     '<p class="hint">Total time ' + mmss(R.total_ms) + '</p></div>' +
     '<div class="card"><div class="eyebrow">Question by question</div>' + R.review.map(function(q, i){
       return '<div class="row"><span>' + (i+1) + '. ' + esc(q.area) + '</span><span class="' + (q.right ? 'good' : 'no') + '">' + (q.out ? 'time out' : q.right ? 'right' : 'wrong') + ' · ' + (q.ms/1000).toFixed(1) + 's</span></div>'; }).join('') +
@@ -353,6 +407,7 @@ function sumUp(p, r){
     if(t.open) o.open = true;
     if(!ok && t.done && (!o.stuck || t.done > o.stuck.done)) o.stuck = { name:tname(r, t.key), done:t.done };
     if(t.pass_try > 1 && (!o.hard || t.pass_try > o.hard.n)) o.hard = { name:tname(r, t.key), n:t.pass_try };
+    if(t.locked) o.locked = (o.locked ? o.locked + ', ' : '') + tname(r, t.key);
   });
   o.first = o.fn ? o.fs / o.fn : -1;
   o.perQ = o.qn ? o.ms / o.qn : 1e12;
@@ -410,6 +465,7 @@ function boardDraw(){
       else if(s.hard) bits.push(esc(s.hard.name) + ': passed on try ' + s.hard.n);
       else if(!s.tries) bits.push('started, not finished');
       if(srt[0] === 'fast' && s.qn) bits.push(Math.round(s.perQ / 1000) + 's a question');
+      if(s.locked) bits.push('3 tries used, must go through ' + esc(s.locked) + ' again');
       var right = s.req ? s.reqPass + ' of ' + s.req : s.pass + ' passed';
       return '<button class="prow" data-emp="' + esc(p.emp || '') + '"><span><b>' + esc(p.name) + '</b><span class="hint">' + esc(p.role || '') + ' · ' + bits.join(' · ') + '</span></span><span class="pr ' + (s.req && s.reqPass === s.req ? 'good' : (!s.pass ? 'no' : '')) + '">' + right + ' ›</span></button>'; }).join('');
   }

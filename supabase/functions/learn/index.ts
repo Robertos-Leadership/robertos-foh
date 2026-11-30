@@ -1,11 +1,14 @@
 // learn — FOH Learning section, server side (2 Nov 2026). Same engine as the Food & Beverage test (fbtest):
 // questions are BUILT here from the live Food Bible and wine list, the answer key never reaches a phone,
 // the clock is the server's. A topic reaches the team only after it is checked (by the job title that owns it)
-// and approved (an Admin). Pass = 4 of 5 (80%; the sommelier's 15-question Wine set: 12); retakes unlimited, best kept; Allergens expire after 12 months.
+// and approved (an Admin). Pass = 4 of 5 (80%; the sommelier's 15-question Wine set: 12); best kept; Allergens expire after 12 months.
+// 3 tries (Alessandro, 30 Nov 2026): after 3 tries without a pass the topic locks until the person goes through the
+// whole topic again in Learning (study | study_done), which gives 3 more. Counted from RULE_FROM, so tries made under
+// the old "as often as you like" rule do not lock anyone.
 //   me | start | answer | result | resume | abandon     staff, by Employee ID (foh_staff only)
 //   check (checker's Employee ID or app login) | approve | reopen (Admin app login) | board (manager app login)
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { buildTopic, publicQ, isRight, QUESTIONS_PER_TEST, fixedTopic, passMark, validQ } from "./gen.ts";
+import { buildTopic, publicQ, isRight, QUESTIONS_PER_TEST, fixedTopic, passMark, validQ, AL } from "./gen.ts";
 import type { Data, Q, Dish } from "./gen.ts";
 
 const CORS = {
@@ -146,6 +149,52 @@ function statsOf(key: string, atts: Row[]) {
     pass_try: pi < 0 ? null : pi + 1, sum_ms: ms, last_at: mine.length ? mine[mine.length - 1].started_at : null };
 }
 
+// ---- 3 tries, then go through the topic again (Alessandro, 30 Nov 2026) -------------------------------------------
+const MAX_TRIES = 3;
+const RULE_FROM = "2026-11-30T00:00:00Z";      // tries before the rule existed are not counted
+const STUDY_MS = 4000;                         // the least time one card of the topic stays on screen
+const STUDY_STALE_MS = 3 * 3600 * 1000;        // a walk-through left open longer than this starts again
+const ms0 = (x: unknown) => (x ? new Date(String(x)).getTime() : 0);
+// tries left on one topic: failed real tries since the latest of (a pass, a finished walk-through, the rule start)
+function triesOf(t: Row, atts: Row[], studies: Row[]) {
+  const key = t.key;
+  if (stateOf(t, atts).state === "passed") return { tries_left: MAX_TRIES, locked: false };
+  let from = ms0(RULE_FROM);
+  atts.forEach((a) => { if (a.topic === key && a.passed && a.finished_at) from = Math.max(from, ms0(a.finished_at)); });
+  studies.forEach((x) => { if (x.topic === key && x.finished_at) from = Math.max(from, ms0(x.finished_at)); });
+  const failed = atts.filter((a) => a.topic === key && a.finished_at && !a.passed && !left(a) && ms0(a.started_at) > from).length;
+  return { tries_left: Math.max(0, MAX_TRIES - failed), locked: failed >= MAX_TRIES };
+}
+async function studiesOf(db: ReturnType<typeof sb>, emp?: string): Promise<Row[]> {
+  let q = db.from("learn_study").select("emp_id,topic,finished_at").not("finished_at", "is", null).limit(5000);
+  if (emp !== undefined) q = q.in("emp_id", idForms(emp));
+  const r = await q;
+  return r.data || [];
+}
+async function triesNow(db: ReturnType<typeof sb>, emp: string, t: Row) {
+  const past = await db.from("learn_attempts").select("topic,started_at,finished_at,score,passed,total_ms").in("emp_id", idForms(emp)).eq("topic", t.key).not("finished_at", "is", null);
+  return triesOf(t, past.data || [], await studiesOf(db, emp));
+}
+// the whole topic, one card per dish or wine, from the same data the test is built from
+function studyCards(book: Book, menuId: string, set: WineSet, key: string): Row[] {
+  const d = scoped(book, menuId, set);
+  const al = (ks: string[]) => ks.map((k) => AL[k] || k);
+  const bySec = (a: Dish, b: Dish) => String(a.section).localeCompare(String(b.section)) || a.name.localeCompare(b.name);
+  if (key === "wine") {
+    const ord: Record<string, number> = { sparkling: 0, white: 1, rose: 2, red: 3 };
+    return (d.wines as Row[]).slice().sort((a, b) => (ord[a.style] ?? 9) - (ord[b.style] ?? 9) || String(a.name).localeCompare(String(b.name)))
+      .map((w) => ({ title: w.name, sub: [w.style, w.region].filter(Boolean).join(" · "),
+        parts: [["Grapes", w.grapes || ""], ["Notes", w.notes || ""]].filter((x) => x[1]) }));
+  }
+  if (key === "allergens") {
+    return d.dishes.slice().sort(bySec).map((x) => ({ title: x.name, sub: x.section,
+      parts: [["Allergens", al(x.all).join(", ")], ["Diet", x.diet], ["Ingredients", x.ing.join(", ")]].filter((p) => p[1]) }));
+  }
+  return d.dishes.slice().sort(bySec).map((x) => ({ title: x.name, sub: x.section,
+    parts: [["For the guest", x.desc], ["Ingredients", x.ing.join(", ")], ["The story", x.story], ["Garnish", x.garnish.join(", ")],
+      ["Service", x.more], ["Allergens", al(x.all).join(", ")], ["Diet", x.diet]].filter((p) => p[1]) }));
+}
+
 // ---- who is asking: FOH staff only (the Kitchen's own Learning is separate) -------------------------------------
 async function fohStaff(db: ReturnType<typeof sb>, raw: string): Promise<{ name: string; role: string; id: string } | null> {
   raw = String(raw ?? "").trim(); if (!raw) return null;
@@ -243,11 +292,12 @@ Deno.serve(async (req) => {
       if (!st && !au && !mn) return json({ ok: false, error: "no_emp" });
       const out: Row = { ok: true, name: st ? st.name : au ? au.name : mn, staff: !!st, manager: !!au?.manager || (!st && !!mn), admin: !!au?.admin, master: !st && !!mn };
       if (st) {
-        const at = await db.from("learn_attempts").select("topic,finished_at,score,passed,total_ms").in("emp_id", idForms(st.id)).not("finished_at", "is", null);
+        const at = await db.from("learn_attempts").select("topic,started_at,finished_at,score,passed,total_ms").in("emp_id", idForms(st.id)).not("finished_at", "is", null);
+        const sts = await studiesOf(db, st.id);
         const need = await assigned(db, st.id);
         const ws = await wineSet(db);
         out.role = st.role;
-        out.topics = TOPICS.map((t) => ({ key: t.key, name: t.name, blurb: t.blurb, open: open(t), required: need.has(st.id + "|" + t.key), expires_months: t.expires_months, ...sizing(t.key, ws), ...stateOf(t, at.data || []) }));
+        out.topics = TOPICS.map((t) => ({ key: t.key, name: t.name, blurb: t.blurb, open: open(t), required: need.has(st.id + "|" + t.key), expires_months: t.expires_months, ...sizing(t.key, ws), ...stateOf(t, at.data || []), ...triesOf(t, at.data || [], sts) }));
       }
       // a checker (by job title) sees the topics waiting for their check; an Admin sees the ones waiting for approval
       const mayCheck = (t: Row) => !!((st && new RegExp(t.checker_re, "i").test(st.role)) || (au && new RegExp(t.checker_re, "i").test(au.title)));
@@ -378,18 +428,20 @@ Deno.serve(async (req) => {
       const au = await appUser(db, b.jwt);
       const mn = au ? null : await masterName(db, emp);
       if ((!au || !au.manager) && !mn) return json({ ok: false, error: "not_manager" }, 403);
-      const [sf, at, need] = await Promise.all([
+      const [sf, at, need, sts] = await Promise.all([
         db.from("foh_staff").select("name,emp_id,role").eq("active", true).order("name"),
         db.from("learn_attempts").select("emp_id,topic,started_at,finished_at,score,passed,total_ms").order("started_at").limit(5000),
         assigned(db),
+        studiesOf(db),
       ]);
       const live = TOPICS.filter(open);
       const ws = await wineSet(db);
       const rows = (sf.data || []).map((s: Row) => {
         const id = s.emp_id == null ? "" : String(s.emp_id).trim();
         const mine = id ? (at.data || []).filter((a: Row) => same(a.emp_id, id)) : [];
+        const myStudy = id ? sts.filter((x: Row) => same(x.emp_id, id)) : [];
         return { name: s.name, role: s.role, emp: id || null, floor: onFloor(String(s.role ?? "")),
-          topics: live.map((t) => ({ key: t.key, required: !!id && need.has(id + "|" + t.key), ...sizing(t.key, ws), ...stateOf(t, mine), ...statsOf(t.key, mine) })) };
+          topics: live.map((t) => ({ key: t.key, required: !!id && need.has(id + "|" + t.key), ...sizing(t.key, ws), ...stateOf(t, mine), ...statsOf(t.key, mine), ...triesOf(t, mine, myStudy) })) };
       }).filter((r: Row) => r.floor || r.topics.some((t: Row) => t.required || t.state !== "not_yet" || t.open));
       return json({ ok: true, by: au ? au.name : mn, can_assign: !!au?.manager, topics: live.map((t) => ({ key: t.key, name: t.name })), rows, waiting: TOPICS.filter((t) => t.built && !open(t)).map((t) => ({ key: t.key, name: t.name, status: t.status })) });
     }
@@ -473,6 +525,9 @@ Deno.serve(async (req) => {
       if (cur) { const t0 = topicOf(cur.topic); if (t0) return json(frame(cur, t0, true)); }
       const t = topicOf(b.topic); if (!t) return json({ ok: false, error: "no_topic" });
       if (!open(t)) return json({ ok: false, error: "coming_soon" });   // nothing unchecked reaches the team
+      {
+        if ((await triesNow(db, st.id, t)).locked) return json({ ok: false, error: "study_first", topic: t.key });
+      }
       const book = await foodData();
       const menu = book.menus.find((m) => m.running && /a la carte/i.test(String(m.name))) || runningMenu(book);
       if (!menu) return json({ ok: false, error: "not_ready" });
@@ -507,7 +562,7 @@ Deno.serve(async (req) => {
       const m = mark(qs, ans);
       const up = await db.from("learn_attempts").update({ answers: ans, cur: qs.length, finished_at: new Date().toISOString(), score: m.score, passed: m.passed, total_ms: m.total_ms, away: m.away }).eq("id", at.id).eq("cur", i).select("id");
       if (up.error || !up.data || !up.data[0]) return json({ ok: false, error: "stale" });
-      return json({ ok: true, done: true, prev: { out }, result: resultOf(at, t, m, ans) });
+      return json({ ok: true, done: true, prev: { out }, result: { ...resultOf(at, t, m, ans), ...(await triesNow(db, st.id, t)) } });
     }
 
     if (action === "result") {
@@ -515,7 +570,40 @@ Deno.serve(async (req) => {
       const at = ((got.data && got.data[0]) || undefined) as Row | undefined;
       if (!at || !same(at.emp_id, emp)) return json({ ok: false, error: "no_attempt" });
       if (!at.finished_at) return json({ ok: false, error: "not_finished" });
-      return json({ ok: true, result: resultOf(at, topicOf(at.topic)!, mark(at.qs, at.answers), at.answers) });
+      return json({ ok: true, result: { ...resultOf(at, topicOf(at.topic)!, mark(at.qs, at.answers), at.answers), ...(await triesNow(db, st.id, topicOf(at.topic)!)) } });
+    }
+
+    // ----------------------------------------------------------------- go through the whole topic again (unlocks 3 more tries)
+    if (action === "study") {
+      const t = topicOf(b.topic); if (!t) return json({ ok: false, error: "no_topic" });
+      if (!open(t)) return json({ ok: false, error: "coming_soon" });
+      const book = await foodData();
+      const menu = book.menus.find((m) => m.running && /a la carte/i.test(String(m.name))) || runningMenu(book);
+      if (!menu) return json({ ok: false, error: "not_ready" });
+      const cards = studyCards(book, menu.id, await wineSet(db), t.key);
+      if (!cards.length) return json({ ok: false, error: "not_ready" });
+      // one walk-through at a time: an open one (same topic, same number of cards, not stale) carries on
+      const o = await db.from("learn_study").select("*").in("emp_id", idForms(st.id)).eq("topic", t.key).is("finished_at", null).order("started_at", { ascending: false }).limit(1);
+      let row: Row | undefined = o.data && o.data[0];
+      if (!row || row.items !== cards.length || Date.now() - ms0(row.started_at) > STUDY_STALE_MS) {
+        const ins = await db.from("learn_study").insert({ emp_id: st.id || emp, name: st.name, topic: t.key, items: cards.length }).select("*").single();
+        if (ins.error) { console.log("learn study insert", ins.error.message); return json({ ok: false, error: "db" }, 500); }
+        row = ins.data;
+      }
+      return json({ ok: true, study: row!.id, topic: t.key, topic_name: t.name, menu: menu.name, min_ms: STUDY_MS, cards });
+    }
+    if (action === "study_done") {
+      const got = await db.from("learn_study").select("*").eq("id", String(b.study ?? "")).limit(1);
+      const row = ((got.data && got.data[0]) || undefined) as Row | undefined;
+      if (!row || !same(row.emp_id, emp)) return json({ ok: false, error: "no_study" });
+      if (!row.finished_at) {
+        // the server's clock: every card had to be on screen for its few seconds
+        if (Date.now() - ms0(row.started_at) < row.items * STUDY_MS * 0.9) return json({ ok: false, error: "too_fast" });
+        const up = await db.from("learn_study").update({ finished_at: new Date().toISOString() }).eq("id", row.id).is("finished_at", null).select("id");
+        if (up.error) return json({ ok: false, error: "db" }, 500);
+      }
+      const tt = topicOf(row.topic);
+      return json({ ok: true, topic: row.topic, ...(tt ? await triesNow(db, st.id, tt) : { tries_left: MAX_TRIES, locked: false }) });
     }
 
     if (action === "abandon") {
