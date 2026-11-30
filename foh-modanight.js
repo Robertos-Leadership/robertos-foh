@@ -10,7 +10,7 @@
 //   MN Fd / MN (Alc) / MN (Wine)   the package price, split 80 / 75 / 75 per package
 //   MN …               what the guest had inside the package (zero-priced)
 // The first night on the checks is Wed 30 Sep 2026 (22 packages); 16 and 23 Sep have none.
-// SCALA = every area that is not PIEMONTE (the closing report's own rule). A Scala booking
+// SCALA = every area except the Restaurant's PIEMONTE, TERRAZZA and GIARDINO (the closing report's own rule, 30 Nov 2026). A Scala booking
 // counts for the night when it has a package or was booked for 8 PM or later.
 // MONEY: line prices are menu prices; net = ÷ fohSubtotalToNetDiv (1.155 since 16 Sep). The
 // check SUBTOTAL is the table total (some discounts never reach the item list).
@@ -33,7 +33,8 @@ function mnIsSplit(n){ return /^MN\s+(Fd|\(Alc\)|\(Wine\))\s*$/i.test(String(n||
 function mnIsItem(n){ return /^MN\s/.test(String(n||'')) && !mnIsSplit(n); }
 function mnSplitKind(n){ var m = String(n||'').match(/^MN\s+(Fd|\(Alc\)|\(Wine\))/i); return m ? (m[1].toLowerCase()==='fd' ? 'food' : 'drink') : null; }
 function mnNice(n){ var s = String(n||'').replace(/^MN\s+/,'').replace(/\s+GL$/i,' (glass)').trim(); return s.charAt(0).toUpperCase()+s.slice(1); }
-function mnIsScala(r){ return String(r.area||'').toUpperCase() !== 'PIEMONTE'; }
+var MN_RESTAURANT_AREAS = ['PIEMONTE','TERRAZZA','GIARDINO'];   // Francesco, 30 Nov 2026: Terrazza + Giardino are Restaurant, Cortina is Scala
+function mnIsScala(r){ return MN_RESTAURANT_AREAS.indexOf(String(r.area||'').toUpperCase()) < 0; }
 function mnWednesdays(){
   var t = blToday(), d = blAdd(t, -((blDow(t) - 2 + 7) % 7)), a = [];   // the latest Wednesday on or before today
   while(d >= MN_FIRST){ a.push(d); d = blAdd(d, -7); }
@@ -230,7 +231,7 @@ function renderModaNight(){
   }
 
   h.push('<details class="bl-how"><summary>How these numbers are counted</summary>'
-    + '<p>Read from the Simphony check SevenRooms attaches to each Scala booking (every area except Piemonte). A table counts when it has a Moda Night package or was booked for 8 PM or later. Every <b>ModaNight@'+blN(price)+'</b> line is one package; the price sits on the MN Fd, MN (Alc) and MN (Wine) lines, so food and drinks are already split. The MN lines with no price are what the guest had inside the package.</p>'
+    + '<p>Read from the Simphony check SevenRooms attaches to each Scala booking (every area except the Restaurant: Piemonte, Terrazza and Giardino). A table counts when it has a Moda Night package or was booked for 8 PM or later. Every <b>ModaNight@'+blN(price)+'</b> line is one package; the price sits on the MN Fd, MN (Alc) and MN (Wine) lines, so food and drinks are already split. The MN lines with no price are what the guest had inside the package.</p>'
     + '<p>SevenRooms&rsquo; copy of a check does not carry its discounts, so a comped package looks paid there. Every Thursday night the Wednesday is checked in Simphony: packages paid and comped, who it was comped for, the paid net, and Scala&rsquo;s real revenue from 8 PM to 1 AM, walk-ins included. Once that check is in, those figures replace the booking figures at the top, and comped tables show 0.</p>'
     + (money ? '<p>Net = menu price &divide; '+blDiv(d)+' (10% service and 5% VAT are inside the price; the 7% DIFC fee is added to the bill). Table totals use the check subtotal. Tips are not included.</p>' : '')
     + '</details>');
