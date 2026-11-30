@@ -47,18 +47,133 @@ function apHowPrint(st){ var h = apHowParts(st); if(!h) return ''; var w = apHow
   return (w.txt ? '<b>' + w.lbl + (w.score ? ' (' + apEsc(w.score) + ')' : '') + ':</b> ' + apEsc(w.txt) + '<br>' : '') + (h.act ? '<b>How we fix it:</b> ' + apEsc(h.act) : ''); }
 // Grouped by audit area (27 Nov 2026): Does (owner) → Checks (checker confirms) → Approves (Justin, spend).
 function apCanConfirm(s){ var me = String(apName(apMe()) || '').toLowerCase(); return (!!s.checker && !!me && String(s.checker).toLowerCase() === me) || (typeof fohIsAdmin === 'function' && fohIsAdmin()); }
+// Point 11 costed steps (30 Nov 2026, DEV, Francesco). The ACCOUNTABLE person on every point 11 step is
+// management: Ouafaa (GM) for the floor, Francesco for the kitchen (stored in the step's "Checks" field).
+// The team member in "Owner" prepares the work but has no access to the plan; the manager ticks it.
+// A step with someone in "Approves" costs money: the team prepares the proposal and quote, the manager
+// approves it and sends it to Justin, Justin approves for Finance, the LPO is issued with the expected
+// delivery date, the manager ticks Delivered. Nothing after delivery.
+function apSpend(s){ return !!s.approver; }
+function apFinWho(s){ return s.approver || 'Justin'; }
+function apMgrWho(s){ return s.checker || 'Ouafaa'; }
+function apAccountable(s){ return s.area ? apMgrWho(s) : (s.owner || ''); }
+function apMoneyStage(s){
+  if(!apSpend(s)) return '';
+  if(s.done_at) return 'delivered';
+  if(s.money_answer === 'no') return 'no';
+  if(s.money_answer === 'yes') return s.lpo_at ? 'delivery' : 'lpo';
+  if(s.quote_amount == null || s.money_answer === 'change') return 'quote';
+  return 'fin';
+}
+function apAed(n){ return 'AED ' + Number(n).toLocaleString('en-GB'); }
+function apDaysSince(ts){ return ts ? Math.max(0, Math.round((new Date(apToday() + 'T12:00:00Z') - new Date(String(ts).slice(0, 10) + 'T12:00:00Z')) / 864e5)) : 0; }
+function apIsMe(name){ var me = String(apName(apMe()) || '').toLowerCase(); return (!!me && me === String(name || '').toLowerCase()) || (typeof fohIsAdmin === 'function' && fohIsAdmin()); }
+function apMoneyBlock(s){
+  var g = apMoneyStage(s), own = apEsc(s.owner || 'The team'), mgr = apEsc(apMgrWho(s)), fin = apEsc(apFinWho(s));
+  var box = function(n, head, body, on, ok){ return '<div class="ap-mb' + (on ? ' ap-mb-on' : '') + (ok ? ' ap-mb-ok' : '') + '"><b>' + n + ' &middot; ' + head + '</b><div>' + body + '</div></div>'; };
+  var changed = s.money_answer === 'change' ? '<span class="ap-red">' + fin + ' asked for a change' + (s.money_note ? ': ' + apEsc(s.money_note) : '') + '</span><br>' : '';
+  var b1 = g !== 'quote'
+    ? mgr + ' approved and sent it ' + apDoneDate(s.quote_at) + ': <b>' + apAed(s.quote_amount) + '</b>'
+    : changed + own + ' prepares it. ' + mgr + ' approves it and sends it to ' + fin + '.'
+      + (apIsMe(apMgrWho(s)) ? '<br>AED <input id="ap-q-' + s.id + '" class="ap-in ap-qin" type="text" inputmode="decimal" placeholder="quote amount"> <button class="ap-btn ap-btn-main" onclick="apMoneyQuote(\'' + s.id + '\')">Approve and send to ' + fin + '</button>' : '')
+      + '<br><span class="ap-small">Attach the proposal and the quote with + Add file</span>';
+  var b2 = g === 'quote' ? 'Once ' + mgr + ' sends it'
+    : g === 'fin' ? 'Waiting ' + apDaysSince(s.quote_at) + ' days' + (apIsMe(apFinWho(s))
+        ? '<input id="ap-mn-' + s.id + '" class="ap-in ap-note" placeholder="Note (if Change it or No)"><div class="ap-btns">'
+          + '<button class="ap-btn ap-btn-main" onclick="apMoneyAnswer(\'' + s.id + '\',\'yes\')">Approve</button>'
+          + '<button class="ap-btn" onclick="apMoneyAnswer(\'' + s.id + '\',\'change\')">Change it</button>'
+          + '<button class="ap-btn" onclick="apMoneyAnswer(\'' + s.id + '\',\'no\')">No</button></div>' : '')
+    : g === 'no' ? '<span class="ap-red">Said no ' + apDoneDate(s.money_at) + (s.money_note ? ': ' + apEsc(s.money_note) : '') + '</span>'
+    : 'Approved ' + apDoneDate(s.money_at);
+  var b3 = g === 'lpo' ? 'LPO no. <input id="ap-lpo-' + s.id + '" class="ap-in ap-qin" placeholder="LPO"><br>Delivery expected <input id="ap-rb-' + s.id + '" class="ap-in" type="date"><div class="ap-btns"><button class="ap-btn ap-btn-main" onclick="apMoneyLpo(\'' + s.id + '\')">Save</button></div>'
+    : g === 'delivery' ? 'LPO ' + apEsc(s.lpo_no || '-') + ' &middot; expected <b>' + (s.ready_by ? apDate(s.ready_by) : 'no date') + '</b><br>' + mgr + ' ticks <b>Delivered</b> when it arrives'
+    : g === 'delivered' ? 'Delivered ' + apDoneDate(s.done_at) + (s.lpo_no ? ' &middot; LPO ' + apEsc(s.lpo_no) : '')
+    : 'After ' + fin + ' approves';
+  return '<div class="ap-money">'
+    + box(1, 'Proposal and quote', b1, g === 'quote', g !== 'quote')
+    + box(2, fin + ' approves (Finance)', b2, g === 'fin', s.money_answer === 'yes')
+    + box(3, 'LPO and delivery', b3, g === 'lpo' || g === 'delivery', g === 'delivered') + '</div>';
+}
+function apMoneyStatus(s){
+  var g = apMoneyStage(s), late = apStepLate(s);
+  if(g === 'delivered') return '<span class="ap-st ap-st-ok">Delivered ' + apDoneDate(s.done_at) + '</span>';
+  if(g === 'no') return '<span class="ap-st ap-st-late">' + apEsc(apFinWho(s)) + ' said no</span>';
+  if(g === 'fin') return '<span class="ap-st ap-st-money">Waiting for ' + apEsc(apFinWho(s)) + ' to approve &middot; ' + apDaysSince(s.quote_at) + ' days</span>';
+  if(g === 'lpo') return '<span class="ap-st ap-st-wait">Approved &middot; LPO to issue</span>';
+  if(g === 'delivery') return '<span class="ap-st ap-st-wait">LPO issued &middot; ' + (s.ready_by ? 'delivery expected ' + apDate(s.ready_by) : 'no delivery date') + '</span>';
+  return '<span class="ap-st">Proposal and quote to send &middot; </span>' + (s.due_date ? (late ? '<span class="ap-st ap-st-late">Late &middot; was due ' + apDate(s.due_date) + '</span>' : '<span class="ap-st">Due ' + apDate(s.due_date) + '</span>') : '<span class="ap-st ap-st-late">No date yet</span>');
+}
 function apAreaStep(s){
-  var p = apHowParts(s), w = p ? apHowSaid(p) : null, late = apStepLate(s), sc = w && w.score ? parseInt(w.score, 10) : 0, st;
-  if(s.confirmed_at) st = '<span class="ap-st ap-st-ok">Confirmed by ' + apEsc(apName(s.confirmed_by)) + ' ' + apDoneDate(s.confirmed_at) + '</span>' + (apCanConfirm(s) ? ' <button class="ap-lnk" onclick="apConfirm(\'' + s.id + '\',false)">Undo</button>' : '');
-  else if(s.done_at) st = '<span class="ap-st ap-st-wait">Done ' + apDoneDate(s.done_at) + (s.checker ? ' &middot; waiting for ' + apEsc(s.checker) + ' to confirm' : '') + '</span>' + (apCanConfirm(s) ? ' <button class="btn-q main ap-confirm" onclick="apConfirm(\'' + s.id + '\',true)">Confirm</button>' : '');
-  else st = s.due_date ? (late ? '<span class="ap-st ap-st-late">Late &middot; was due ' + apDate(s.due_date) + '</span>' : '<span class="ap-st">Due ' + apDate(s.due_date) + '</span>') : '<span class="ap-st">No date yet</span>';
-  var who = '<span class="ap-who">Does <b>' + apEsc(s.owner || '-') + '</b></span>' + (s.checker ? '<span class="ap-arr">&rarr;</span><span class="ap-who">Checks <b>' + apEsc(s.checker) + '</b></span>' : '') + (s.approver ? '<span class="ap-arr">&rarr;</span><span class="ap-who ap-who-j">Approves <b>' + apEsc(s.approver) + '</b></span>' : '');
-  return '<div class="ap-step ap-astep"><input type="checkbox" class="ap-check" ' + (s.done_at ? 'checked ' : '') + 'onchange="apTick(\'' + s.id + '\',this.checked)" aria-label="Done">'
+  var p = apHowParts(s), w = p ? apHowSaid(p) : null, late = apStepLate(s), sc = w && w.score ? parseInt(w.score, 10) : 0, st, spend = apSpend(s), g = apMoneyStage(s);
+  if(spend) st = apMoneyStatus(s);
+  else if(s.done_at) st = '<span class="ap-st ap-st-ok">Done ' + apDoneDate(s.done_at) + '</span>';
+  else st = s.due_date ? (late ? '<span class="ap-st ap-st-late">Late &middot; was due ' + apDate(s.due_date) + '</span>' : '<span class="ap-st">Due ' + apDate(s.due_date) + '</span>') : '<span class="ap-st ap-st-late">No date yet</span>';
+  var who = '<span class="ap-who ap-who-acc">Accountable: <b>' + apEsc(apAccountable(s)) + '</b></span>'
+    + (s.owner ? '<span class="ap-who">Team: <b>' + apEsc(s.owner) + '</b></span>' : '')
+    + (spend ? '<span class="ap-who ap-who-j">Finance: <b>' + apEsc(apFinWho(s)) + '</b></span>' : '');
+  var canTick = !spend || g === 'delivery' || g === 'delivered';
+  return '<div class="ap-step ap-astep"><input type="checkbox" class="ap-check" ' + (s.done_at ? 'checked ' : '') + (canTick ? '' : 'disabled title="Ticked when it is delivered" ') + 'onchange="apTick(\'' + s.id + '\',this.checked)" aria-label="' + (spend ? 'Delivered' : 'Done') + '">'
     + '<div class="ap-sbody"><div class="ap-astop"><div class="ap-stitle">' + apEsc(s.title) + apClip(apStepFiles(s.id).length) + '</div>' + (sc ? '<span class="ap-sc ap-sc' + sc + '">' + sc + '/5</span>' : '') + '</div>'
-    + (p ? (w.txt ? '<div class="ap-asaid">Enrico: <i>' + apEsc(w.txt) + '</i></div>' : '') + (p.act ? '<div class="ap-afix"><b>Fix:</b> ' + apEsc(p.act) + '</div>' : '') : '')
+    + (p ? (w.txt ? '<div class="ap-asaid"><b>What Enrico said:</b> <i>' + apEsc(w.txt) + '</i></div>' : '') + (p.act ? '<div class="ap-afix"><b>How we fix it:</b> ' + apEsc(p.act) + '</div>' : '') : '')
     + '<div class="ap-awho">' + who + '</div><div class="ap-astatus">' + st + '</div>'
+    + (spend ? apMoneyBlock(s) : '')
     + apFilesBlock(s, false) + apEditors(s) + apMovePanel(s) + '</div></div>';
 }
+async function apMoneySave(id, o, said){
+  var s = AP.steps.filter(function(x){ return x.id === id; })[0]; if(!s) return;
+  var r = await sb.from('ap_steps').update(o).eq('id', id).select();
+  if(r.error || !r.data || !r.data.length) return apFail('Could not save', r.error || 'no row changed');
+  Object.assign(s, r.data[0]); apSay(said);
+}
+function apMoneyQuote(id){
+  var el = document.getElementById('ap-q-' + id), v = el ? String(el.value).replace(/[\s,]/g, '') : '';
+  if(!/^\d+(\.\d+)?$/.test(v)) return apFail('Not sent', { message: 'type the quote amount in AED, numbers only' });
+  var now = new Date().toISOString();
+  apMoneySave(id, { quote_amount: Number(v), quote_at: now, quote_by: apMe(), mgr_answer: 'yes', mgr_by: apMe(), mgr_at: now, mgr_note: null, money_answer: null, money_by: null, money_at: null, money_note: null }, 'Sent to Finance');
+}
+function apMoneyAnswer(id, ans){
+  var el = document.getElementById('ap-mn-' + id), note = (ans !== 'yes' && el) ? (el.value.trim() || null) : null;
+  apMoneySave(id, { money_answer: ans, money_by: apMe(), money_at: new Date().toISOString(), money_note: note }, ans === 'yes' ? 'Approved' : ans === 'no' ? 'Said no' : 'Change asked');
+}
+function apMoneyLpo(id){
+  var n = document.getElementById('ap-lpo-' + id), d = document.getElementById('ap-rb-' + id);
+  var no = n ? n.value.trim() : '', dt = d ? d.value : '';
+  if(!no) return apFail('Not saved', { message: 'type the LPO number' });
+  if(!dt) return apFail('Not saved', { message: 'pick the expected delivery date' });
+  apMoneySave(id, { lpo_no: no, lpo_at: new Date().toISOString(), ready_by: dt }, 'LPO saved');
+}
+// The top of point 11: four plain lines, each opens to the steps with the accountable name (what Amin reads).
+function apP11Summary(st){
+  var free = st.filter(function(s){ return !apSpend(s); }), pay = st.filter(apSpend), stg = function(g){ return pay.filter(function(s){ return apMoneyStage(s) === g; }); };
+  var fdone = free.filter(function(s){ return s.done_at; }), flate = free.filter(apStepLate);
+  var wait = stg('fin'), ord = stg('lpo').concat(stg('delivery')), quote = stg('quote'), deliv = stg('delivered'), no = stg('no');
+  var tot = wait.reduce(function(a, s){ return a + Number(s.quote_amount || 0); }, 0), old = wait.reduce(function(a, s){ return Math.max(a, apDaysSince(s.quote_at)); }, 0);
+  var li = function(arr, f){ return arr.map(function(s){ return '<div class="ap-p11-mini"><span>' + apEsc(s.title) + ' &middot; <b>' + apEsc(apAccountable(s)) + '</b></span><span>' + f(s) + '</span></div>'; }).join(''); };
+  var due = function(s){ return s.due_date ? (apStepLate(s) ? '<b class="ap-red">late, was due ' + apDate(s.due_date) + '</b>' : 'due ' + apDate(s.due_date)) : '<b class="ap-red">no date</b>'; };
+  var row = function(n, cls, head, sub, inner){ return '<details class="ap-p11-row"><summary><span class="ap-p11-n ' + cls + '">' + n + '</span><span><b>' + head + '</b><br><span class="ap-small">' + sub + '</span></span></summary><div class="ap-p11-in">' + (inner || '<span class="ap-small">Nothing here yet.</span>') + '</div></details>'; };
+  var lateBy = function(arr){ var a = []; arr.forEach(function(s){ var n = apAccountable(s); if(a.indexOf(n) === -1) a.push(n); }); return a.map(function(n){ return apEsc(n) + ' ' + arr.filter(function(s){ return apAccountable(s) === n; }).length; }).join(' &middot; '); };
+  var qlate = quote.filter(function(s){ return apStepLate(s) || !s.due_date; });
+  return '<style>' + AP_P11_CSS + '</style><div class="ap-card ap-p11"><div class="ap-p11-top">Summary</div>'
+    + row(fdone.length + '/' + free.length, flate.length ? 'ap-p11-a' : 'ap-p11-g', 'Fixes with no cost', fdone.length + ' done' + (flate.length ? ' &middot; late: ' + lateBy(flate) : ' &middot; nothing late'),
+        li(flate, due) + li(free.filter(function(s){ return !s.done_at && !apStepLate(s); }), due) + li(fdone, function(s){ return 'done ' + apDoneDate(s.done_at); }))
+    + row(quote.length, qlate.length ? 'ap-p11-a' : 'ap-p11-g', 'Proposals and quotes to send', quote.length ? quote.length + ' to send' + (qlate.length ? ' &middot; late or no date: ' + lateBy(qlate) : '') : 'all sent', li(quote, due))
+    + row(wait.length, 'ap-p11-b', 'Waiting for Justin (Finance)', wait.length ? wait.length + ' quote' + (wait.length > 1 ? 's' : '') + ' &middot; ' + apAed(tot) + ' &middot; oldest ' + old + ' days' : 'none waiting',
+        li(wait, function(s){ return apAed(s.quote_amount) + ' &middot; ' + apDaysSince(s.quote_at) + ' days'; }))
+    + row(ord.length, 'ap-p11-a', 'Approved, waiting for delivery', ord.length ? ord.map(function(s){ return apEsc(s.title) + (apMoneyStage(s) === 'lpo' ? ', LPO to issue' : s.ready_by ? ', expected ' + apDate(s.ready_by) : ''); }).join(' &middot; ') : 'nothing on order',
+        li(ord, function(s){ return apMoneyStage(s) === 'lpo' ? '<b class="ap-red">LPO to issue</b>' : 'LPO ' + apEsc(s.lpo_no || '-') + ' &middot; expected ' + (s.ready_by ? apDate(s.ready_by) : 'no date'); }))
+    + ((deliv.length || no.length) ? '<div class="ap-small ap-p11-foot">' + (deliv.length ? deliv.length + ' delivered' : '') + (no.length ? (deliv.length ? ' &middot; ' : '') + no.length + ' said no' : '') + '</div>' : '')
+    + '</div>';
+}
+var AP_P11_CSS = '.ap-p11{padding:6px 0}.ap-p11-top{font-family:var(--font-serif);font-size:20px;color:var(--vino);padding:6px 14px 2px}'
+  + '.ap-p11-row{border-top:1px solid var(--border,#E6DFE0)}.ap-p11-row>summary{list-style:none;cursor:pointer;display:flex;gap:12px;align-items:center;padding:10px 14px}.ap-p11-row>summary::-webkit-details-marker{display:none}'
+  + '.ap-p11-n{flex:none;min-width:46px;height:46px;border-radius:23px;display:grid;place-items:center;font-weight:700;font-size:14px;padding:0 6px}'
+  + '.ap-p11-g{background:#E3F0E6;color:#1F5A34}.ap-p11-a{background:#FFF3D6;color:#6B4A00}.ap-p11-b{background:#E1EAF4;color:#244A73}'
+  + '.ap-p11-in{padding:0 14px 10px 72px}.ap-p11-mini{display:flex;justify-content:space-between;gap:10px;font-size:14px;border-top:1px dashed var(--border,#E6DFE0);padding:5px 0}.ap-p11-mini span:last-child{text-align:right;white-space:nowrap}'
+  + '.ap-p11-foot{padding:6px 14px 4px}.ap-sec2{font-family:var(--font-serif);font-size:22px;color:var(--vino);margin:26px 0 2px}.ap-sec2-sub{font-size:14px;color:var(--text-light);margin-bottom:4px}'
+  + '.ap-money{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:10px}.ap-mb{border:1px solid var(--border,#E6DFE0);border-radius:8px;padding:7px 9px;font-size:13px;min-width:0}'
+  + '.ap-mb>b{display:block;font-size:12px;color:var(--text-light);margin-bottom:3px}.ap-mb-on{border-color:var(--vino);background:#FBF6F1}.ap-mb-on>b{color:var(--vino)}.ap-mb-ok{background:#EEF6F0;border-color:transparent}'
+  + '.ap-who-acc{border-color:var(--vino)!important;background:#FBF6F1}.ap-qin{width:120px}.ap-note{width:100%;margin-top:6px}.ap-st-money{background:#E1EAF4;color:#244A73;border-radius:999px;padding:3px 10px}.ap-red{color:#B3261E}'
+  + '@media(max-width:700px){.ap-money{grid-template-columns:1fr}.ap-p11-in{padding-left:14px}}';
 function apAreaSteps(st){
   var out = [], areas = [];
   st.forEach(function(s){ var a = s.area || 'Other'; if(areas.indexOf(a) === -1) areas.push(a); });
@@ -66,7 +181,7 @@ function apAreaSteps(st){
     var g = st.filter(function(s){ return (s.area || 'Other') === a; });
     var chk = g.map(function(s){ return s.checker; }).filter(Boolean), same = chk.length === g.length && chk.every(function(c){ return c === chk[0]; });
     var ok = g.filter(function(s){ return s.confirmed_at; }).length;
-    out.push('<div class="ap-area-head"><h3>' + apEsc(a) + '</h3><span>' + g.length + (g.length === 1 ? ' item' : ' items') + (same ? ' &middot; checked by ' + apEsc(chk[0]) : '') + ' &middot; ' + ok + ' confirmed</span></div><div class="ap-card ap-steps">');
+    out.push('<div class="ap-area-head"><h3>' + apEsc(a) + '</h3><span>' + g.length + (g.length === 1 ? ' item' : ' items') + (same ? ' &middot; accountable: ' + apEsc(chk[0]) : '') + ' &middot; ' + g.filter(function(s){ return s.done_at; }).length + ' done</span></div><div class="ap-card ap-steps">');
     g.forEach(function(s){ out.push(apAreaStep(s)); });
     out.push('</div>');
   });
@@ -95,8 +210,9 @@ function apMyNames(){
   return out;
 }
 function apIsMine(s, mine){
-  mine = mine || apMyNames(); if(!mine.length || !s.owner) return false;
-  return String(s.owner).toLowerCase().split(/\s*(?:,|&|\/|\+|\band\b)\s*/).some(function(part){
+  mine = mine || apMyNames(); var who = s.area ? (s.checker || '') : s.owner;   // point 11: the accountable manager (30 Nov 2026)
+  if(!mine.length || !who) return false;
+  return String(who).toLowerCase().split(/\s*(?:,|&|\/|\+|\band\b)\s*/).some(function(part){
     return mine.indexOf(part.trim().split(/\s+/)[0]) !== -1; });
 }
 function apMyOpen(){ var mine = apMyNames(); return AP.steps.filter(function(s){ return !s.done_at && apIsMine(s, mine); }); }
@@ -706,7 +822,7 @@ function apMyTasks(){
     h.push('<div class="ap-group' + (g[0] === 'Late' ? ' ap-red' : '') + '">' + g[0] + '</div><div class="ap-card ap-list ap-my">');
     g[1].forEach(function(s){
       var p = AP.points.filter(function(x){ return x.id === s.point_id; })[0] || { num: '', title: '' };
-      var others = String(s.owner || '').split(/\s*(?:,|&|\/|\+|\band\b)\s*/).filter(function(n){ return n && mine.indexOf(n.trim().toLowerCase().split(/\s+/)[0]) === -1; });
+      var others = s.area ? (s.owner ? ['team: ' + s.owner] : []) : String(s.owner || '').split(/\s*(?:,|&|\/|\+|\band\b)\s*/).filter(function(n){ return n && mine.indexOf(n.trim().toLowerCase().split(/\s+/)[0]) === -1; });
       var date = s.done_at ? 'done ' + apDoneDate(s.done_at) : (s.due_date ? (apStepLate(s) ? '<b class="ap-red">was due ' + apDate(s.due_date) + '</b>' : apDate(s.due_date)) : 'no date');
       h.push('<div class="ap-srow"><input type="checkbox" class="ap-check" ' + (s.done_at ? 'checked ' : '') + 'onchange="apTick(\'' + s.id + '\',this.checked)" aria-label="Done: ' + apEsc(s.title) + '">'
         + '<button class="ap-slink" onclick="apOpen(\'' + s.point_id + '\')"><span class="ap-stitle">' + apEsc(s.title) + apClip(apStepFiles(s.id).length) + '</span><span class="ap-ssub">' + p.num + '. ' + apEsc(p.title)
@@ -997,7 +1113,12 @@ function apPointPage(pid, msg){
   h.push('<div class="ap-card"><div class="ap-head-row"><div class="ap-big">' + pc + '%</div>' + apPill(apPointStatus(st)) + '</div>' + apBar(pc) + '</div>');
 
   // Steps (grouped by audit area when the point has areas, 27 Nov 2026)
-  if(st.some(function(s){ return s.area; })) h.push(apAreaSteps(st)); else {
+  if(st.some(function(s){ return s.area; })){
+    var free = st.filter(function(s){ return !apSpend(s); }), pay = st.filter(apSpend);
+    h.push(apP11Summary(st));
+    h.push('<div class="ap-sec2">No cost</div><div class="ap-sec2-sub">' + free.length + ' steps &middot; the team does it, the accountable manager ticks it done</div>' + apAreaSteps(free));
+    if(pay.length) h.push('<div class="ap-sec2">Costs money</div><div class="ap-sec2-sub">' + pay.length + ' steps &middot; 1 proposal and quote, approved by Ouafaa or Francesco &middot; 2 Justin approves &middot; 3 LPO and delivery, tick Delivered</div>' + apAreaSteps(pay));
+  } else {
   h.push('<div class="ap-card ap-steps">');
   st.forEach(function(s){
     var late = apStepLate(s);
