@@ -358,9 +358,10 @@ Deno.serve(async (req) => {
       const mayCheck = (t: Row) => !!((st && new RegExp(t.checker_re, "i").test(st.role)) || (au && new RegExp(t.checker_re, "i").test(au.title)));
       out.wine_editor = !!((st && /sommelier/i.test(st.role)) || (au && (au.admin || /sommelier/i.test(au.title))));
       // the SOP test has no check-then-approve gate: its owner (or an Admin) switches it on and off (manual)
+      // a master code (1212 or a personal one) can switch it too: master codes open everything (Francesco, 4 Dec 2026)
       out.review = TOPICS.filter((t) => t.built).map((t) => (t.key === "sops"
         ? { key: t.key, name: t.name, status: t.status, checker_for: t.checker_for, checked_by: t.checked_by, approved_by: t.approved_by, approved_at: t.approved_at,
-          mine: mayCheck(t), manual: true, can_live: mayCheck(t) || !!au?.admin, can_check: false, can_approve: false, can_reopen: false }
+          mine: mayCheck(t), manual: true, can_live: mayCheck(t) || !!au?.admin || (!st && !!mn), can_check: false, can_approve: false, can_reopen: false }
         : { key: t.key, name: t.name, status: t.status, checker_for: t.checker_for, checked_by: t.checked_by, approved_by: t.approved_by,
           mine: mayCheck(t), can_check: mayCheck(t) && t.status === "draft", can_approve: !!au?.admin && t.status === "checked", can_reopen: !!au?.admin && t.status !== "draft" })).filter((x: Row) => x.can_check || x.can_approve || x.can_reopen || x.can_live || x.mine || (au && au.manager));
       return json(out);
@@ -372,8 +373,10 @@ Deno.serve(async (req) => {
       const t = SOPS; if (!t || !t.built) return json({ ok: false, error: "no_topic" });
       const [st, au] = await Promise.all([fohStaff(db, emp), appUser(db, b.jwt)]);
       const re = new RegExp(t.checker_re, "i");
-      const owner = st && re.test(st.role) ? st.name : au && (au.admin || re.test(au.title)) ? au.name : null;
-      const reader = owner || (au && au.manager ? au.name : null) || (!st ? await masterName(db, emp) : null);
+      // a master code (1212 or a personal one) also switches it on and off: master codes open everything (Francesco, 4 Dec 2026)
+      const mn = !st ? await masterName(db, emp) : null;
+      const owner = st && re.test(st.role) ? st.name : au && (au.admin || re.test(au.title)) ? au.name : mn;
+      const reader = owner || (au && au.manager ? au.name : null);
       if (!reader) return json({ ok: false, error: "not_manager" }, 403);
       const book = await sopBook(db);
       const sf = await db.from("foh_staff").select("emp_id,role,section,end_date,in_schedule").eq("active", true);
