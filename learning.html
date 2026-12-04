@@ -96,7 +96,7 @@ function say(e){
   return ({ no_emp:'That Employee ID is not on the FOH staff list.', coming_soon:'This topic is not open yet. It is waiting to be checked.', not_ready:'The test cannot be built right now. Try again in a minute.',
     stale:'That answer arrived late. The test carried on.', net:'No connection. Nothing was lost; try again.', no_attempt:'That test is no longer open.',
     not_checker:'Only the person who checks this topic can do that.', not_admin:'Only an Admin can do that.', not_sommelier:'Only a sommelier or an Admin can change the wine list.', no_edition:'That wine list does not exist.', not_manager:'Sign in to the FOH app as a manager to see the team.', state:'That topic has already moved on. Reload.',
-    study_first:'You have used your 3 tries. Go through the whole topic again to get 3 more.', too_fast:'Give every card a few seconds. Go through it again from where you are.', no_study:'That walk-through is no longer open. Start it again.' })[e] || 'Something went wrong. Try again.';
+    study_first:'You have used your 3 tries. Go through the whole topic again to get 3 more.', no_sop_list:'Your job has no SOP list, so there is no SOPs test for you.', too_fast:'Give every card a few seconds. Go through it again from where you are.', no_study:'That walk-through is no longer open. Start it again.' })[e] || 'Something went wrong. Try again.';
 }
 function mmss(ms){ var s = Math.round(ms/1000); return Math.floor(s/60) + ':' + ('0'+(s%60)).slice(-2); }
 function dmy(iso){ return new Date(iso).toLocaleDateString('en-GB', { day:'numeric', month:'short', year:'numeric', timeZone:'Asia/Dubai' }); }
@@ -147,6 +147,7 @@ function signIn(emp){
 
 /* ---------- home ---------- */
 function chip(t){
+  if(!t.open && t.preview) return '<span class="tag soon">Not live &middot; try it</span>';
   if(!t.open) return '<span class="tag soon">Coming soon</span>';
   if(t.state === 'passed') return '<span class="tag ok">Passed</span>';
   if(t.locked) return '<span class="tag warn">Study first</span>';
@@ -155,7 +156,8 @@ function chip(t){
   return t.required ? '<span class="tag warn">To do</span>' : '';
 }
 function line(t){
-  if(!t.open) return 'Waiting to be checked before the team sees it.';
+  if(!t.open && t.preview && t.state === 'not_yet') return 'Only you can open it until you put it live. ' + (t.blurb || '');
+  if(!t.open && !t.preview) return t.key === 'sops' ? 'Opens when your manager puts it live, once the trainings are done.' : 'Waiting to be checked before the team sees it.';
   if(t.locked) return '3 tries used' + (t.best ? ' · best ' + t.best.score + '/' + (t.n || 5) : '') + '. Tap to go through the whole topic again, then you get 3 more tries.';
   if(t.state === 'passed') return 'Passed ' + dmy(t.passed_at) + (t.best ? ' · best ' + t.best.score + '/' + (t.n || 5) + ' in ' + mmss(t.best.ms) : '') + (t.expires ? ' · valid until ' + dmy(t.expires) : '');
   if(t.state === 'expired') return 'Passed ' + dmy(t.passed_at) + ' · expired ' + dmy(t.expires) + ', take it again';
@@ -175,12 +177,21 @@ function home(){
       (req.length ? (todo ? '<p class="hint">' + todo + ' still to do.</p>' : req.some(function(t){ return t.open; }) ? '<p class="hint good">You are up to date.</p>' : '<p class="hint">Nothing is open yet. These topics are waiting to be checked.</p>') : '<p class="hint">Your manager has not given you a test yet. You can still take any test below.</p>') +
       req.map(topicBtn).join('') + '</div>';
     if(opt.length) h += '<div class="card"><div class="eyebrow">' + (req.length ? 'Also open to you' : 'Open to you') + '</div>' + opt.map(topicBtn).join('') + '</div>';
-    h += '<p class="hint" style="padding:0 6px">Questions one at a time, each with its own timer. Pass with 80%: 4 of 5, or 12 of 15 for Wine. You have 3 tries. After 3 without a pass, you go through the whole topic again in here and get 3 more. Your best score is kept.</p>';
+    h += '<p class="hint" style="padding:0 6px">Questions one at a time, each with its own timer. Pass with 80%: 4 of 5, 12 of 15 for Wine, 8 of 10 for SOPs. You have 3 tries. After 3 without a pass, you go through the whole topic again in here and get 3 more. Your best score is kept.</p>';
   }
   var rv = me.review || [];
   if(rv.length){
     h += '<div class="card"><div class="eyebrow">Topics</div><p class="hint">A topic reaches the team only after its owner has checked it and an Admin has approved it.</p>' +
       rv.map(function(t){
+        if(t.golive){
+          var on = t.status === 'approved';
+          return '<div class="trow"><div class="thead"><b>' + esc(t.name) + '</b>' + (on ? '<span class="tag ok">Live</span>' : '<span class="tag soon">Not live</span>') + '</div>' +
+            '<div class="hint">' + (on ? 'Put live by ' + esc(t.approved_by || '') + (t.approved_at ? ' on ' + dmy(t.approved_at) : '') + '. Everyone sees it under their own department.' :
+              'Each department gets its own ' + 10 + ' questions from its SOPs. ' + (t.can_golive ? 'You decide when it goes live, once the trainings are done.' : 'It goes live when ' + esc(t.checker_for || 'the Restaurant Manager') + ' puts it live.')) + '</div><div class="acts">' +
+            '<button class="link" data-sample="' + t.key + '">View sample</button>' +
+            (t.can_golive ? '<button class="link" data-act="golive" data-t="' + t.key + '">Go live for the team</button>' : '') +
+            (t.can_hold ? '<button class="link quiet" data-act="hold" data-t="' + t.key + '">Take it off the team</button>' : '') + '</div></div>';
+        }
         var st = t.status === 'approved' ? '<span class="tag ok">Live</span>' : t.status === 'checked' ? '<span class="tag warn">Awaiting approval</span>' : '<span class="tag soon">Draft</span>';
         var who = t.status === 'checked' ? 'Checked by ' + esc(t.checked_by || '') : t.status === 'approved' ? '' : 'Waiting for ' + esc(t.checker_for || 'the checker');
         return '<div class="trow"><div class="thead"><b>' + esc(t.name) + '</b>' + st + '</div>' + (who ? '<div class="hint">' + who + '</div>' : '') + '<div class="acts">' +
@@ -202,7 +213,7 @@ function home(){
   document.getElementById('out').onclick = function(){ remember(''); S.me = null; S.emp = ''; door(); };
 }
 function topicBtn(t){
-  return '<button class="topic" data-topic="' + t.key + '"' + (t.locked ? ' data-locked="1"' : '') + (t.open ? '' : ' disabled') + '><b>' + esc(t.name) + '</b> ' + chip(t) + '<div class="hint">' + esc(line(t)) + '</div></button>';
+  return '<button class="topic" data-topic="' + t.key + '"' + (t.locked ? ' data-locked="1"' : '') + (t.open || t.preview ? '' : ' disabled') + '><b>' + esc(t.name) + '</b> ' + chip(t) + '<div class="hint">' + esc(line(t)) + '</div></button>';
 }
 
 /* ---------- a test ---------- */
@@ -353,9 +364,19 @@ function result(R){
 }
 
 /* ---------- a checker reads a sample ---------- */
-function sample(topic){
-  call({ action:'sample', topic:topic, emp:S.emp, jwt:S.jwt }).then(function(r){
+function sample(topic, grp){
+  call({ action:'sample', topic:topic, grp:grp || '', emp:S.emp, jwt:S.jwt }).then(function(r){
     if(!r.ok){ S.err = say(r.error); return home(); }
+    if(r.groups){
+      app.innerHTML = '<div class="top"><button class="link" id="back">‹ Back</button><span class="eyebrow">Sample &mdash; ' + esc(r.topic_name) + '</span></div>' +
+        '<div class="card"><div class="chips">' + r.groups.map(function(g){ return '<button class="chipb' + (g.grp === r.grp ? ' on' : '') + '" data-g="' + g.grp + '" aria-pressed="' + (g.grp === r.grp) + '">' + esc(g.name) + '</button>'; }).join('') + '</div>' +
+        '<p class="hint">' + r.review.length + ' questions built just now from the ' + r.docs + ' SOPs on the ' + esc(r.dept) + ' list, with the right answers. A ' + esc(r.dept) + ' test is built the same way, from that list only.</p>' +
+        reviewHtml(r) + '<button class="btn ghost" id="again">Another ten</button></div>';
+      document.getElementById('back').onclick = home;
+      document.getElementById('again').onclick = function(){ sample(topic, r.grp); };
+      Array.prototype.forEach.call(document.querySelectorAll('[data-g]'), function(b){ b.onclick = function(){ sample(topic, b.dataset.g); }; });
+      return;
+    }
     app.innerHTML = '<div class="top"><button class="link" id="back">‹ Back</button><span class="eyebrow">Sample &mdash; ' + esc(r.topic_name) + '</span></div>' +
       '<div class="card"><p class="hint">Ten questions built just now from ' + esc(r.menu) + ' and the wine list, with the right answers. Every test is built the same way from what the Food &amp; Beverage Bible shows. Read them; if one is wrong, do not check this topic and tell Francesco.</p>' +
       reviewHtml(r) + '<button class="btn ghost" id="again">Another ten</button></div>';

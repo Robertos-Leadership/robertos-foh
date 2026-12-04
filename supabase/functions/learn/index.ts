@@ -7,6 +7,10 @@
 // the old "as often as you like" rule do not lock anyone.
 //   me | start | answer | result | resume | abandon     staff, by Employee ID (foh_staff only)
 //   check (checker's Employee ID or app login) | approve | reopen (Admin app login) | board (manager app login)
+// SOPs test (Alessandro, 4 Dec 2026): topic "sops". Each person's questions come from THEIR department's list in
+// SOPs & policies (sop_map, checked questions only). It is not checked/approved like the others: the Restaurant
+// Manager (or an Admin, or a master code) puts it live when the trainings are done, and can take it off again.
+//   golive | hold
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { buildTopic, publicQ, isRight, QUESTIONS_PER_TEST, fixedTopic, passMark, validQ, AL } from "./gen.ts";
 import type { Data, Q, Dish } from "./gen.ts";
@@ -121,7 +125,7 @@ function testQs(book: Book, menuId: string, set: WineSet, key: string, seed: num
   return buildTopic(scoped(book, menuId, set), key, seed, n);
 }
 // how many questions a topic's test has and how many pass it (the fixed Wine set is longer than 5)
-const sizeOf = (key: string, set: WineSet) => (key === "wine" && set.qs.length ? set.qs.length : QUESTIONS_PER_TEST);
+const sizeOf = (key: string, set: WineSet) => (key === SOP_KEY ? SOP_N : key === "wine" && set.qs.length ? set.qs.length : QUESTIONS_PER_TEST);
 const sizing = (key: string, set: WineSet) => ({ n: sizeOf(key, set), need: passMark(sizeOf(key, set)) });
 // ---- who is asking -------------------------------------------------------------------------------------------
 const same = (a: unknown, raw: string) => {
@@ -196,11 +200,83 @@ function studyCards(book: Book, menuId: string, set: WineSet, key: string): Row[
 }
 
 // ---- who is asking: FOH staff only (the Kitchen's own Learning is separate) -------------------------------------
-async function fohStaff(db: ReturnType<typeof sb>, raw: string): Promise<{ name: string; role: string; id: string } | null> {
+async function fohStaff(db: ReturnType<typeof sb>, raw: string): Promise<{ name: string; role: string; id: string; section: string } | null> {
   raw = String(raw ?? "").trim(); if (!raw) return null;
-  const f = await db.from("foh_staff").select("name,emp_id,role").eq("active", true);
+  const f = await db.from("foh_staff").select("name,emp_id,role,section").eq("active", true);
   const hit = (f.data || []).find((s: Row) => same(s.emp_id, raw));
-  return hit ? { name: String(hit.name), role: String(hit.role ?? ""), id: String(hit.emp_id ?? "").trim() } : null;
+  return hit ? { name: String(hit.name), role: String(hit.role ?? ""), id: String(hit.emp_id ?? "").trim(), section: String(hit.section ?? "") } : null;
+}
+
+// ---- the SOPs test (Alessandro, 4 Dec 2026) ------------------------------------------------------------------------
+export const SOP_KEY = "sops";
+export const SOP_N = 10;          // questions per test; pass = passMark(10) = 8
+const SOP_SECS = 45;              // SOP questions are longer to read than a dish question
+// position -> list, the SAME rule as the sop function's grpOf (supabase/functions/sop/index.ts); keep the two in step
+export function grpOf(section: string, role: string): string | null {
+  const s = section.toLowerCase(), r = role.toLowerCase();
+  if (/management/.test(s)) return "manager";
+  if (/hostess|reception/.test(s)) return "host";
+  if (/head waiter/.test(s) || /supervisor/.test(r) && /restaurant/.test(s)) return "service_lead";
+  if (/waiter|waitress|restaurant/.test(s)) return "service";
+  if (/runner/.test(s)) return "runner";
+  if (/bar/.test(s)) {
+    if (/sommelier/.test(r)) return "sommelier";
+    if (/barista|barback/.test(r)) return "barista";
+    if (/supervisor/.test(r)) return "bar_lead";
+    return "bar";
+  }
+  if (/cashier/.test(s)) return "cashier";
+  if (/security/.test(s)) return "security";
+  return null;
+}
+export const GRP_NAME: Record<string, string> = {
+  host: "Hostess and reservations", service: "Dining room", service_lead: "Head waiters and supervisors", runner: "Runners",
+  bar: "Bar", bar_lead: "Bar supervisor", sommelier: "Sommeliers", barista: "Baristas and barbacks", cashier: "Cashiers",
+  security: "Security", manager: "Managers",
+};
+// the department whose SOPs a person is tested on; people on sop_settings.not_required have none
+async function sopGrp(db: ReturnType<typeof sb>, st: { id: string; section: string; role: string }): Promise<string | null> {
+  const r = await db.from("sop_settings").select("val").eq("key", "not_required").limit(1);
+  const skip = r.data && r.data[0] && Array.isArray(r.data[0].val) ? (r.data[0].val as unknown[]).map((x) => String(x ?? "").trim()) : [];
+  if (skip.some((x) => same(st.id, x))) return null;
+  return grpOf(st.section, st.role);
+}
+// one department's SOPs and their checked questions, as test questions (right answer first in the stored set)
+async function sopPool(db: ReturnType<typeof sb>, grp: string): Promise<{ docs: Row[]; qs: Q[] }> {
+  const mp = await db.from("sop_map").select("code").eq("grp", grp);
+  const codes = [...new Set((mp.data || []).map((r: Row) => String(r.code)))];
+  if (!codes.length) return { docs: [], qs: [] };
+  const d = await db.from("sop_docs").select("code,title,questions").in("code", codes).eq("active", true).eq("q_status", "checked").order("code");
+  const docs: Row[] = d.data || [];
+  const qs: Q[] = [];
+  docs.forEach((doc) => (Array.isArray(doc.questions) ? doc.questions : []).forEach((q: unknown, i: number) => {
+    if (!Array.isArray(q) || typeof q[0] !== "string" || !Array.isArray(q[1]) || q[1].length < 2) return;
+    qs.push({ level: "Basic", area: String(doc.title), kind: doc.code + "#" + i, secs: SOP_SECS, type: "one", text: String(q[0]),
+      opts: (q[1] as unknown[]).map((o) => String(o)), correct: [0], note: String(q[2] ?? ""), used: [String(doc.code)] });
+  }));
+  return { docs, qs: qs.filter(validQ) };
+}
+// ten questions, options shuffled, from ten different SOPs when the list has ten (otherwise the rest fill in)
+export function sopTest(pool: Q[], seed: number): Q[] {
+  const all = fixedTopic(pool, seed);
+  const out: Q[] = []; const seen = new Set<string>();
+  for (const q of all) { if (out.length >= SOP_N) break; const c = (q.used || [])[0]; if (seen.has(c)) continue; seen.add(c); out.push(q); }
+  for (const q of all) { if (out.length >= SOP_N) break; if (!out.includes(q)) out.push(q); }
+  return out;
+}
+// the walk-through after 3 tries: every SOP on the person's list, with its questions and the right answers
+function sopCards(docs: Row[]): Row[] {
+  return docs.map((doc) => ({ title: doc.title, sub: doc.code,
+    parts: (Array.isArray(doc.questions) ? doc.questions : []).flatMap((q: Row) => Array.isArray(q) && Array.isArray(q[1]) ?
+      [[String(q[0]), String(q[1][0])]].concat(q[2] ? [["From the SOP", String(q[2])]] : []) : []) }));
+}
+// who may put the SOPs test live or take it off: the topic's owner by job title (Restaurant Manager), an Admin, a master code
+function liveWho(t: Row, st: Row | null, au: Row | null, mn: string | null): string | null {
+  const re = new RegExp(t.checker_re, "i");
+  if (st && re.test(st.role)) return st.name;
+  if (au && (au.admin || re.test(au.title))) return au.name;
+  if (!st && mn) return mn;
+  return null;
 }
 // the master codes open every module for viewing (Francesco's standing rule): 1212 and the personal codes checked in
 // the database. A master code READS (the team board); it never takes a test, checks or approves.
@@ -297,19 +373,43 @@ Deno.serve(async (req) => {
         const need = await assigned(db, st.id);
         const ws = await wineSet(db);
         out.role = st.role;
-        out.topics = TOPICS.map((t) => ({ key: t.key, name: t.name, blurb: t.blurb, open: open(t), required: need.has(st.id + "|" + t.key), expires_months: t.expires_months, ...sizing(t.key, ws), ...stateOf(t, at.data || []), ...triesOf(t, at.data || [], sts) }));
+        const grp = await sopGrp(db, st);
+        out.sop_dept = grp ? GRP_NAME[grp] || grp : null;
+        out.topics = TOPICS.filter((t) => t.key !== SOP_KEY || (t.built && grp)).map((t) => ({ key: t.key, name: t.name,
+          blurb: t.key === SOP_KEY && grp ? SOP_N + " questions from the " + (GRP_NAME[grp] || grp) + " SOPs. Pass with " + passMark(SOP_N) + "." : t.blurb, open: open(t),
+          // the person who puts the SOPs test live can try their own department's test before the team sees it
+          preview: t.key === SOP_KEY && !open(t) && !!liveWho(t, st, au, mn), required: need.has(st.id + "|" + t.key), expires_months: t.expires_months, ...sizing(t.key, ws), ...stateOf(t, at.data || []), ...triesOf(t, at.data || [], sts) }));
       }
       // a checker (by job title) sees the topics waiting for their check; an Admin sees the ones waiting for approval
       const mayCheck = (t: Row) => !!((st && new RegExp(t.checker_re, "i").test(st.role)) || (au && new RegExp(t.checker_re, "i").test(au.title)));
       out.wine_editor = !!((st && /sommelier/i.test(st.role)) || (au && (au.admin || /sommelier/i.test(au.title))));
-      out.review = TOPICS.filter((t) => t.built).map((t) => ({ key: t.key, name: t.name, status: t.status, checker_for: t.checker_for, checked_by: t.checked_by, approved_by: t.approved_by,
-        mine: mayCheck(t), can_check: mayCheck(t) && t.status === "draft", can_approve: !!au?.admin && t.status === "checked", can_reopen: !!au?.admin && t.status !== "draft" })).filter((x) => x.can_check || x.can_approve || x.can_reopen || x.mine || (au && au.manager));
+      const mayLive = (t: Row) => !!liveWho(t, st, au, mn);
+      out.review = TOPICS.filter((t) => t.built).map((t) => t.key === SOP_KEY ?
+        { key: t.key, name: t.name, status: t.status, checker_for: t.checker_for, approved_by: t.approved_by, approved_at: t.approved_at, golive: true,
+          mine: mayLive(t), can_golive: mayLive(t) && t.status !== "approved", can_hold: mayLive(t) && t.status === "approved" } :
+        { key: t.key, name: t.name, status: t.status, checker_for: t.checker_for, checked_by: t.checked_by, approved_by: t.approved_by,
+        mine: mayCheck(t), can_check: mayCheck(t) && t.status === "draft", can_approve: !!au?.admin && t.status === "checked", can_reopen: !!au?.admin && t.status !== "draft" })
+        .filter((x: Row) => x.can_check || x.can_approve || x.can_reopen || x.can_golive || x.can_hold || x.mine || (au && au.manager));
       return json(out);
+    }
+
+    // ----------------------------------------------------------------- the SOPs test: the Restaurant Manager decides when it is live
+    if (action === "golive" || action === "hold") {
+      const t = topicOf(b.topic); if (!t || !t.built || t.key !== SOP_KEY) return json({ ok: false, error: "no_topic" });
+      const [st, au, mn] = await Promise.all([fohStaff(db, emp), appUser(db, b.jwt), masterName(db, emp)]);
+      const who = liveWho(t, st, au, mn);
+      if (!who) return json({ ok: false, error: "not_checker" }, 403);
+      const now = new Date().toISOString();
+      const v = action === "golive" ? { status: "approved", checked_by: who, checked_at: now, approved_by: who, approved_at: now }
+        : { status: "draft", checked_by: null, checked_at: null, approved_by: null, approved_at: null };
+      const up = await db.from("learn_topics").update(v).eq("key", t.key).select("key,status,approved_by");
+      return json({ ok: !!(up.data && up.data[0]), status: up.data && up.data[0] ? up.data[0].status : t.status, by: who });
     }
 
     // ----------------------------------------------------------------- the gate: check, approve, reopen
     if (action === "check" || action === "approve" || action === "reopen") {
       const t = topicOf(b.topic); if (!t || !t.built) return json({ ok: false, error: "no_topic" });
+      if (t.key === SOP_KEY) return json({ ok: false, error: "state" });   // the SOPs test goes live with golive, not this gate
       const [st, au] = await Promise.all([fohStaff(db, emp), appUser(db, b.jwt)]);
       const re = new RegExp(t.checker_re, "i");
       if (action === "check") {
@@ -332,6 +432,18 @@ Deno.serve(async (req) => {
     // ----------------------------------------------------------------- a checker (or Admin) reads a fresh sample WITH the answers
     if (action === "sample") {
       const t = topicOf(b.topic); if (!t || !t.built) return json({ ok: false, error: "no_topic" });
+      if (t.key === SOP_KEY) {
+        const [st, au, mn] = await Promise.all([fohStaff(db, emp), appUser(db, b.jwt), masterName(db, emp)]);
+        if (!liveWho(t, st, au, mn) && !(au && au.manager)) return json({ ok: false, error: "not_checker" }, 403);
+        const mp = await db.from("sop_map").select("grp");
+        const have = new Set((mp.data || []).map((r: Row) => String(r.grp)));
+        const groups = Object.keys(GRP_NAME).filter((g) => have.has(g)).map((g) => ({ grp: g, name: GRP_NAME[g] }));
+        const grp = groups.some((g) => g.grp === b.grp) ? String(b.grp) : groups.length ? groups[0].grp : "";
+        const pool = grp ? await sopPool(db, grp) : { docs: [], qs: [] };
+        const qs = sopTest(pool.qs, Math.floor(Math.random() * 4294967295));
+        return json({ ok: true, topic: t.key, topic_name: t.name, grp, dept: GRP_NAME[grp] || grp, groups, docs: pool.docs.length,
+          review: qs.map((q) => ({ ...publicQ(q), correct: q.correct, note: q.note })) });
+      }
       const [st, au] = await Promise.all([fohStaff(db, emp), appUser(db, b.jwt)]);
       const re = new RegExp(t.checker_re, "i");
       if (!((st && re.test(st.role)) || (au && (au.admin || re.test(au.title))))) return json({ ok: false, error: "not_checker" }, 403);
@@ -524,9 +636,19 @@ Deno.serve(async (req) => {
       const cur: Row | undefined = o.data && o.data[0];
       if (cur) { const t0 = topicOf(cur.topic); if (t0) return json(frame(cur, t0, true)); }
       const t = topicOf(b.topic); if (!t) return json({ ok: false, error: "no_topic" });
-      if (!open(t)) return json({ ok: false, error: "coming_soon" });   // nothing unchecked reaches the team
+      const preview = t.key === SOP_KEY && !open(t) && !!liveWho(t, st, null, null);
+      if (!open(t) && !preview) return json({ ok: false, error: "coming_soon" });   // nothing unchecked reaches the team
       {
         if ((await triesNow(db, st.id, t)).locked) return json({ ok: false, error: "study_first", topic: t.key });
+      }
+      if (t.key === SOP_KEY) {
+        const grp = await sopGrp(db, st); if (!grp) return json({ ok: false, error: "no_sop_list" });
+        const pool = await sopPool(db, grp);
+        if (pool.qs.length < SOP_N) return json({ ok: false, error: "not_ready" });
+        const sq = sopTest(pool.qs, Math.floor(Math.random() * 4294967295));
+        const si = await db.from("learn_attempts").insert({ emp_id: st.id || emp, name: st.name, role: st.role, topic: t.key, qs: sq }).select("*").single();
+        if (si.error) { console.log("learn insert", si.error.message); return json({ ok: false, error: "db" }, 500); }
+        return json(frame(si.data, t, false));
       }
       const book = await foodData();
       const menu = book.menus.find((m) => m.running && /a la carte/i.test(String(m.name))) || runningMenu(book);
@@ -576,11 +698,17 @@ Deno.serve(async (req) => {
     // ----------------------------------------------------------------- go through the whole topic again (unlocks 3 more tries)
     if (action === "study") {
       const t = topicOf(b.topic); if (!t) return json({ ok: false, error: "no_topic" });
-      if (!open(t)) return json({ ok: false, error: "coming_soon" });
-      const book = await foodData();
-      const menu = book.menus.find((m) => m.running && /a la carte/i.test(String(m.name))) || runningMenu(book);
-      if (!menu) return json({ ok: false, error: "not_ready" });
-      const cards = studyCards(book, menu.id, await wineSet(db), t.key);
+      if (!open(t) && !(t.key === SOP_KEY && liveWho(t, st, null, null))) return json({ ok: false, error: "coming_soon" });
+      let cards: Row[] = []; let menuName = "";
+      if (t.key === SOP_KEY) {
+        const grp = await sopGrp(db, st); if (!grp) return json({ ok: false, error: "no_sop_list" });
+        cards = sopCards((await sopPool(db, grp)).docs); menuName = GRP_NAME[grp] || grp;
+      } else {
+        const book = await foodData();
+        const menu = book.menus.find((m) => m.running && /a la carte/i.test(String(m.name))) || runningMenu(book);
+        if (!menu) return json({ ok: false, error: "not_ready" });
+        cards = studyCards(book, menu.id, await wineSet(db), t.key); menuName = menu.name;
+      }
       if (!cards.length) return json({ ok: false, error: "not_ready" });
       // one walk-through at a time: an open one (same topic, same number of cards, not stale) carries on
       const o = await db.from("learn_study").select("*").in("emp_id", idForms(st.id)).eq("topic", t.key).is("finished_at", null).order("started_at", { ascending: false }).limit(1);
@@ -590,7 +718,7 @@ Deno.serve(async (req) => {
         if (ins.error) { console.log("learn study insert", ins.error.message); return json({ ok: false, error: "db" }, 500); }
         row = ins.data;
       }
-      return json({ ok: true, study: row!.id, topic: t.key, topic_name: t.name, menu: menu.name, min_ms: STUDY_MS, cards });
+      return json({ ok: true, study: row!.id, topic: t.key, topic_name: t.name, menu: menuName, min_ms: STUDY_MS, cards });
     }
     if (action === "study_done") {
       const got = await db.from("learn_study").select("*").eq("id", String(b.study ?? "")).limit(1);
