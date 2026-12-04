@@ -476,3 +476,28 @@ export function validQ(q: any): q is Q {
   if (q.type === "match" && (!Array.isArray(q.lefts) || q.lefts.length !== q.correct.length)) return false;
   return q.correct.every((c: unknown) => Number.isInteger(c) && (c as number) >= 0 && (c as number) < q.opts.length);
 }
+
+// ======================= The SOP test (4 Dec 2026, Alessandro) =======================
+// Nothing is written here: the questions are the ones the managers already checked in "SOPs & policies" (two per
+// page). Each position is asked only about the pages on its own list. One test never asks the same question twice,
+// and takes one question from every page before it takes the second from any.
+export interface SopDoc { code: string; title: string; questions: unknown }
+export const SOP_SECS = 30;
+export const sopOk = (q: any) => Array.isArray(q) && typeof q[0] === "string" && !!q[0].trim() && Array.isArray(q[1]) && q[1].length >= 2 &&
+  q[1].every((o: unknown) => typeof o === "string" && !!o.trim()) && new Set(q[1].map((o: string) => o.trim())).size === q[1].length;
+// how many usable questions a list of pages holds
+export const sopCount = (docs: SopDoc[]) => docs.reduce((n, d) => n + (Array.isArray(d.questions) ? d.questions.filter(sopOk).length : 0), 0);
+export function sopTopic(docs: SopDoc[], seed: number, n: number): Q[] {
+  const r = rngFrom(seed);
+  const per = shuffle(r, docs).map((d) => ({ d, qs: shuffle(r, (Array.isArray(d.questions) ? d.questions : []).filter(sopOk)) })).filter((x) => x.qs.length);
+  const out: Q[] = [];
+  for (let round = 0; out.length < n && per.some((x) => x.qs.length > round); round++) {
+    for (const x of per) {
+      if (out.length >= n) break;
+      const q = x.qs[round] as any; if (!q) continue;
+      out.push(mix(r, { level: "Basic", area: x.d.title, kind: "sop-" + x.d.code + "-" + round, secs: SOP_SECS, type: "one", text: String(q[0]).trim(),
+        opts: (q[1] as string[]).map((o) => o.trim()), correct: [0], note: String(q[2] ?? "").trim() || x.d.title, used: [x.d.code] }));
+    }
+  }
+  return shuffle(r, out);
+}
