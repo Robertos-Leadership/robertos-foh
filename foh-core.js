@@ -2907,6 +2907,15 @@ async function admFbLoad(){
     if(s.error) throw s.error;
     state.fbSent=s.data||[];
   }catch(err){ state.fbActionsErr=(err&&err.message)||'not available'; }
+  // Questions we asked the sender, and their answers (foh-app-feedback-ask.sql).
+  // Its own failure, like the extras above: a missing table hides the Ask box,
+  // it never takes the inbox down with it.
+  state.fbAsk=null;
+  try{
+    var qa=await sb.from('app_feedback_ask').select('id,topic,qkey,question,asked_by,asked_at,reply,replied_at').order('asked_at',{ascending:true});
+    if(qa.error) throw qa.error;
+    state.fbAsk=qa.data||[];
+  }catch(err){ state.fbAsk=null; }
   if(state.currentTab==='admin' && (state.adminView==='feedback'||state.adminView==='overview')) renderMain();
 }
 function admFbDoneKey(t,q){ return t+'|'+q; }
@@ -3159,19 +3168,24 @@ function admFbBriefRound(t){
 // ── Their status link ───────────────────────────────────────────────────────
 // One unguessable token per person, so they can look any time, without asking
 // and without a login. Needs foh-app-feedback-status.sql.
+async function admFbStatusUrl(who, create){
+  var g=await sb.from('app_feedback_people').select('token').eq('who',who).limit(1);
+  if(g.error) throw g.error;
+  var tok=(g.data&&g.data[0]&&g.data[0].token)||null;
+  if(!tok && create!==false){
+    var ins=await sb.from('app_feedback_people').insert({who:who}).select('token');
+    if(ins.error) throw ins.error;
+    tok=ins.data&&ins.data[0]&&ins.data[0].token;
+  }
+  var url=tok ? admFbBase()+'foh-feedback-status.html?t='+encodeURIComponent(tok) : '';
+  state.fbTok=state.fbTok||{}; state.fbTok[who]=url;
+  return url;
+}
 async function admFbStatusLink(who){
   if(!who){ toast('No name on that reply, so there is nobody to give a link to.', true); return; }
   try{
-    var g=await sb.from('app_feedback_people').select('token').eq('who',who).limit(1);
-    if(g.error) throw g.error;
-    var tok=(g.data&&g.data[0]&&g.data[0].token)||null;
-    if(!tok){
-      var ins=await sb.from('app_feedback_people').insert({who:who}).select('token');
-      if(ins.error) throw ins.error;
-      tok=ins.data&&ins.data[0]&&ins.data[0].token;
-    }
-    if(!tok) throw new Error('no token came back');
-    var url=admFbBase()+'foh-feedback-status.html?t='+encodeURIComponent(tok);
+    var url=await admFbStatusUrl(who);
+    if(!url) throw new Error('no token came back');
     (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject())
       .then(function(){ toast(who+'’s status link copied — it stays current, they can keep it'); })
       .catch(function(){ window.prompt('Their status link:', url); });
@@ -3535,7 +3549,7 @@ function admFbPanelHTML(){
       +'<button class="btn btn-sm" style="'+FB_NOSHOUT+'background:transparent;border:1px solid #E0C4BE;color:#8A2A1A;border-radius:8px;" onclick="admInboxDelete(\''+admEsc(ib.id)+'\')">Delete this message</button>'
       +'<div style="'+hint+'">For your own test messages. It cannot be undone, and if someone sent it, it goes from their status page too.</div>'
       +'</div>';
-    return hi + admFbStateFormHTML(s, f, lbl, inp, hint, link + del);
+    return hi + admFbAskHTML(ib, lbl, inp, hint) + admFbStateFormHTML(s, f, lbl, inp, hint, link + del);
   }
 
   var h='<div style="background:#fbf7f1;border:1px solid #e3d5c2;border-radius:12px;padding:16px;align-self:start;position:sticky;top:64px;max-height:calc(100vh - 80px);overflow-y:auto;">'
@@ -3735,6 +3749,7 @@ function admInboxRowHTML(r){
       // first. Not the photo itself — forty thumbnails would turn a work list
       // into a gallery, and this screen is read at a glance.
       + (r.shot?'<span title="Has a photo" style="font-size:12px;color:#4F4535;">&#128247;</span>':'')
+      + admFbAskMark(r.id, st)
       +'<span style="color:#4F4535;white-space:nowrap;">'+admEsc((r.who||'Anonymous').split(' ')[0])+' &middot; '+admEsc(app)+'</span>'
       +'<span style="white-space:nowrap;color:'+(st==='ok'?'#2E6B34':(st==='open'?'#8A2A1A':'#9c8a72'))+';">'+admFbStateLabel('inbox',r.id,true)+'</span>'
       +'<span class="fbi-chev" style="color:#e3d5c2;font-size:15px;">&rsaquo;</span>'
@@ -3763,11 +3778,13 @@ function admInboxHTML(){
   rows.forEach(function(r){ counts[admFbStateOf('inbox',r.id)]++; });
   var total=rows.length, waiting=counts.open+counts.prog;
 
+  var answered=rows.filter(function(r){ return admFbAskMark(r.id, admFbStateOf('inbox',r.id)).indexOf('answered')>=0; }).length;
   var truth = !total
     ? 'Nothing sent yet. The button is bottom-right on every screen of both apps &mdash; theirs to press, no login.'
     : (waiting
         ? '<b>'+waiting+'</b> waiting on you &mdash; out of '+total+' the team have sent.'
-        : 'Nothing waiting on you. All '+total+' sorted.');
+        : 'Nothing waiting on you. All '+total+' sorted.')
+    + (answered ? ' <b style="color:#2E6B34;">'+answered+'</b> answered your question &mdash; open the ones marked <b style="color:#2E6B34;">answered</b>.' : '');
   h+='<div style="font-size:12.5px;color:#4F4535;margin-top:9px;">'+truth+'</div>';
 
   if(!total){
@@ -3871,6 +3888,7 @@ async function admInboxDelete(id){
     // trap this whole module was bitten by. Checked, not assumed.
     var w=await sb.from('app_feedback_work').delete().eq('topic','inbox').eq('qkey',String(id));
     if(w.error) throw w.error;
+    if(state.fbAsk){ var qd=await sb.from('app_feedback_ask').delete().eq('topic','inbox').eq('qkey',String(id)); if(qd.error) throw qd.error; }
     // And the photo, or the image outlives the words it belonged to in a bucket
     // nobody ever looks in. Best-effort and last: the message is already gone, so
     // a storage hiccup must not report the delete as failed when it succeeded.
@@ -3886,6 +3904,88 @@ async function admInboxDelete(id){
   }
   state.fbSel=null; state.fbForm=null;
   admFbLoad();
+}
+// ── Asking the sender (7 Dec 2026) ──
+// When a message is not clear enough to act on, we ask. The question shows on
+// their status page with a box to answer, and their answer comes back here.
+// Nothing is sent by itself: after asking, the panel offers a WhatsApp draft
+// (and a copy) with the question and their link, and a person presses send.
+function admFbAsksOf(qkey){ return (state.fbAsk||[]).filter(function(a){ return a.topic==='inbox' && String(a.qkey)===String(qkey); }); }
+function admFbAskMark(qkey, st){
+  var l=admFbAsksOf(qkey); if(!l.length) return '';
+  if(l.some(function(a){ return !a.reply; })) return '<span style="font-size:11px;color:#7A5500;white-space:nowrap;">asked them</span>';
+  return (st==='open'||st==='prog') ? '<span style="font-size:11px;color:#2E6B34;font-weight:600;white-space:nowrap;">answered</span>' : '';
+}
+function admFbFirst(who){ return String(who||'').trim().split(/\s+/)[0]; }
+function admFbAskMsg(ib, a, url){
+  var said=String(ib.body||'').replace(/\s+/g,' ').trim();
+  if(said.length>140) said=said.slice(0,137)+'...';
+  return 'Ciao '+admFbFirst(ib.who)+', a question about what you sent us:\n\u201C'+said+'\u201D\n\n'+a.question
+    +'\n\nYou can answer here (your own page, no login): '+url;
+}
+function admFbAskUrlFetch(who){
+  state.fbTokBusy=state.fbTokBusy||{};
+  if(state.fbTokBusy[who]) return;
+  state.fbTokBusy[who]=1;
+  admFbStatusUrl(who, false).then(function(){ renderMain(); }).catch(function(){});
+}
+function admFbAskHTML(ib, lbl, inp, hint){
+  if(!ib.who || state.fbAsk===null) return '';
+  var first=admEsc(admFbFirst(ib.who));
+  var asks=admFbAsksOf(ib.id);
+  var h='<div style="'+lbl+'">Ask '+first+'</div>';
+  asks.forEach(function(a){
+    h+='<div style="background:#fff;border:1px solid #ede2d2;border-radius:8px;padding:9px 11px;margin-bottom:7px;font-size:12.5px;line-height:1.55;color:#2c1810;">'
+      +'<div><b style="font-weight:600;color:#400207;">'+admEsc(admFbFirst(a.asked_by)||'We')+' asked</b> <span style="color:#4F4535;font-size:11px;">'+admEsc(admUsageAgo(a.asked_at))+'</span></div>'
+      +'<div style="white-space:pre-wrap;">'+admEsc(a.question)+'</div>'
+      +(a.reply
+        ? '<div style="margin-top:7px;padding-top:7px;border-top:1px solid #f1e9da;"><b style="font-weight:600;color:#2E6B34;">'+first+' answered</b> <span style="color:#4F4535;font-size:11px;">'+admEsc(admUsageAgo(a.replied_at))+'</span>'
+          +'<div style="white-space:pre-wrap;">'+admEsc(a.reply)+'</div></div>'
+        : '<div style="margin-top:6px;color:#7A5500;font-size:12px;">No answer yet.</div>')
+      +'</div>';
+  });
+  var waiting=asks.filter(function(a){ return !a.reply; });
+  if(waiting.length){
+    var url=(state.fbTok||{})[ib.who];
+    if(url){
+      var msg=admFbAskMsg(ib, waiting[waiting.length-1], url);
+      h+='<div style="display:flex;gap:7px;flex-wrap:wrap;margin:0 0 4px;">'
+        +'<a class="btn btn-sm" style="'+FB_NOSHOUT+'text-decoration:none;" target="_blank" rel="noopener" href="https://wa.me/?text='+encodeURIComponent(msg)+'">Send it on WhatsApp</a>'
+        +'<button class="btn btn-sm" style="'+FB_NOSHOUT+'" onclick="admFbAskCopy(\''+admEsc(ib.id)+'\')">Copy the message</button></div>'
+        +'<div style="'+hint+'margin-bottom:10px;">'+first+' only sees it if you send it: the message carries the question and their own link.</div>';
+    }else if(url===''){
+      h+='<div style="'+hint+'margin-bottom:10px;">'+first+' has no status page yet &mdash; use &ldquo;Copy '+first+'&rsquo;s status link&rdquo; below to make one.</div>';
+    }else{
+      h+='<div style="'+hint+'margin-bottom:10px;">Getting '+first+'&rsquo;s link&hellip;</div>';
+      admFbAskUrlFetch(ib.who);
+    }
+  }
+  h+='<textarea id="fb-ask-text" rows="2" maxlength="1000" style="'+inp+'" placeholder="What do you need to know before you can act on it?"></textarea>'
+    +'<button class="btn btn-sm" style="'+FB_NOSHOUT+'margin-top:6px;" onclick="admFbAsk(\''+admEsc(ib.id)+'\')">'+(asks.length?'Ask '+first+' something else':'Ask '+first)+'</button>'
+    +'<div style="'+hint+'">It shows on '+first+'&rsquo;s status page with a box to answer, and their answer comes back here.</div>';
+  return h;
+}
+async function admFbAsk(id){
+  var r=admInboxRow(id);
+  if(!r || !r.who){ toast('Nobody to ask \u2014 it was sent without a name.', true); return; }
+  var box=document.getElementById('fb-ask-text');
+  var q=box ? box.value.trim() : '';
+  if(!q){ toast('Write the question first', true); if(box) box.focus(); return; }
+  if(q.length>1000){ toast('Keep it under 1,000 characters', true); return; }
+  var me=(state.access&&state.access.name)||state.userEmail||null;
+  var ins=await sb.from('app_feedback_ask').insert({topic:'inbox', qkey:String(id), question:q, asked_by:me}).select('id,topic,qkey,question,asked_by,asked_at,reply,replied_at');
+  if(ins.error || !ins.data || !ins.data[0]){ toast('Question NOT saved \u2014 '+String((ins.error&&ins.error.message)||'nothing came back').slice(0,80), true); return; }
+  state.fbAsk=(state.fbAsk||[]).concat(ins.data);
+  try{ await admFbStatusUrl(r.who); }catch(e){}
+  toast('Saved \u2014 now send it to '+admFbFirst(r.who)+' so they know');
+  renderMain();
+}
+function admFbAskCopy(id){
+  var r=admInboxRow(id); if(!r) return;
+  var w=admFbAsksOf(id).filter(function(a){ return !a.reply; });
+  var url=(state.fbTok||{})[r.who];
+  if(!w.length || !url) return;
+  admFbCopy2(admFbAskMsg(r, w[w.length-1], url), 'Copied \u2014 paste it to '+admFbFirst(r.who));
 }
 function admInboxRow(id){
   var out=null;

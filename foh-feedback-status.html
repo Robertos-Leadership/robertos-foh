@@ -37,6 +37,17 @@
   .s-prog{background:#FBF0D6;color:#7A5500;border-color:#DFC680}
   .s-open{background:#EDE7DC;color:#7A6B55;border-color:#CBBBA2}
   .s-park{background:#F7EEE2;color:#7A2430;border-color:#D8B39A}
+  .s-ask{background:#FBE3D9;color:#8A2A1A;border-color:#E0A08F}
+  .ask{margin:9px 0 0;border:1.5px solid #E0A08F;background:#FFF8F3;border-radius:10px;padding:10px 12px;font-family:Arial,sans-serif;font-size:13px;line-height:1.55;color:#2C1810}
+  .ask .q b{color:#8A2A1A}
+  .ask.done{border:1px solid #E3D5C2;background:#F7F1E8}
+  .ask .you{margin-top:7px;padding-top:7px;border-top:1px solid #EFE4D3;color:#4A3628}
+  .ask textarea{width:100%;box-sizing:border-box;margin-top:8px;border:1.5px solid #D8C3A8;border-radius:8px;padding:9px 10px;font:inherit;font-size:16px;min-height:76px;background:#fff;color:#2C1810;resize:vertical}
+  .ask button{margin-top:7px;background:#400207;color:#F3EBDF;border:0;border-radius:8px;padding:10px 18px;font:inherit;font-size:14px;cursor:pointer}
+  .ask button[disabled]{opacity:.55;cursor:default}
+  .ask .err{color:#8A2A1A;font-size:12px;margin-top:6px}
+  .tot .need,.tot .need div{background:#FBE3D9}
+  .tot .need .n{color:#8A2A1A}
 
   .what{font-family:Arial,sans-serif;font-size:12.5px;line-height:1.6;color:#4A3628;margin:8px 0 0}
   .check{margin:8px 0 0;background:#F3E9DA;border-radius:8px;padding:9px 11px;font-family:Arial,sans-serif;font-size:12px;line-height:1.55;color:#4A3628}
@@ -184,7 +195,7 @@ function render(d){
   // Only the things they ASKED us to act on — the same rule Admin counts by, so
   // they and Francesco never see two different truths. Their "leave as is" and
   // "agree, this is fine" answers are not a to-do list and are not shown here.
-  var rows = [], n = {live:0, prog:0, open:0, park:0, ship:0};
+  var rows = [], n = {live:0, prog:0, open:0, park:0, ship:0, ask:0};
   (d.submissions||[]).forEach(function(s){
     var round = FB_ROUNDS[s.topic];
     if(!round) return;                      // a round we no longer ship: stay quiet rather than guess
@@ -212,9 +223,13 @@ function render(d){
   var inbox = [];
   (d.inbox||[]).forEach(function(i){
     var st = statusState('inbox', i.id, null, i.work, answerIn);
+    var waiting = (i.asks||[]).some(function(a){ return !a.reply; });
+    if(waiting && st.k !== 'live') st = { k:'ask', t:'We need more from you' };
     n[st.k]++;
     inbox.push({ i:i, st:st });
   });
+  // A question waiting on them goes to the top, so it is the first thing they see.
+  inbox.sort(function(x,y){ return (y.st.k==='ask') - (x.st.k==='ask'); });
 
   if(!rows.length && !inbox.length){
     el('card').innerHTML = '<div class="brand">R O B E R T O ’ S</div>'
@@ -225,15 +240,17 @@ function render(d){
 
   // What they ASKED us for. A "not yet" is a decision they already made, not a
   // thing we owe them, so it is counted separately and never inflates the ask.
-  var asked = n.live + n.prog + n.open + n.ship;
+  var asked = n.live + n.prog + n.open + n.ship + n.ask;
 
   var h = '<div class="brand">R O B E R T O ’ S</div>'
         + '<div class="sub">Where your feedback got to</div>'
         + '<div class="intro"><p>Ciao '+esc(who)+' — you asked for <b>'+asked+'</b> thing'+(asked===1?'':'s')+'.'
         +   (n.park?' You parked '+n.park+' more.':'')
         +   ' This page is live: it always shows where each one actually is, so you never have to ask.</p>'
+        + (n.ask ? '<p><b>We have '+(n.ask===1?'a question':n.ask+' questions')+' for you</b> — '+(n.ask===1?'it is':'they are')+' just below, with a box to answer.</p>' : '')
         + '<p>Anything marked fixed tells you <b>how to check it yourself</b>. If we got one wrong, say so — that is the point of it.</p></div>'
         + '<div class="tot">'
+        +   (n.ask?'<div class="need"><div class="n">'+n.ask+'</div><div class="l">need your<br>answer</div></div>':'')
         +   '<div><div class="n">'+n.live+'</div><div class="l">fixed<br>and live</div></div>'
         +   '<div><div class="n">'+(n.prog+n.ship)+'</div><div class="l">being worked<br>on now</div></div>'
         +   '<div><div class="n">'+n.open+'</div><div class="l">not started<br>yet</div></div>'
@@ -276,6 +293,7 @@ function render(d){
          + '<span class="st s-'+x.st.k+'">'+esc(x.st.t)+'</span>';
       if(x.st.what) h += '<p class="what">'+esc(x.st.what)+'</p>';
       if(x.st.check && x.st.k === 'live') h += '<div class="check"><b>Check it yourself:</b> '+esc(x.st.check)+'</div>';
+      (x.i.asks||[]).forEach(function(a){ h += askHTML(a); });
       h += '</div>';
     });
     h += '</div>';
@@ -283,6 +301,48 @@ function render(d){
 
   h += '<div class="ft">Roberto’s DIFC · this page updates itself — keep the link<br>Something wrong here? Message Francesco.</div>';
   el('card').innerHTML = h;
+}
+
+// ── A question we asked them ──
+// They answer here, through feedback_reply(), which only takes an answer for an
+// item THEY sent (resolved from this page's token), and only once.
+function askHTML(a){
+  var by = String(a.asked_by||'').trim().split(/\s+/)[0] || 'We';
+  var h = '<div class="ask'+(a.reply?' done':'')+'" id="ask-'+esc(a.id)+'">'
+        + '<div class="q"><b>'+esc(by)+' asks:</b> '+esc(a.question).replace(/\n/g,'<br>')+'</div>';
+  if(a.reply){
+    h += '<div class="you"><b>You answered</b> '+esc(ago(a.replied_at))+': '+esc(a.reply).replace(/\n/g,'<br>')+'</div>';
+  }else{
+    h += '<textarea id="ans-'+esc(a.id)+'" maxlength="2000" placeholder="Your answer"></textarea>'
+       + '<button type="button" onclick="sendAnswer(\''+esc(a.id)+'\', this)">Send answer</button>'
+       + '<div class="err" id="err-'+esc(a.id)+'"></div>';
+  }
+  return h + '</div>';
+}
+async function sendAnswer(id, btn){
+  var box = el('ans-'+id), err = el('err-'+id);
+  var txt = box ? box.value.trim() : '';
+  err.textContent = '';
+  if(!txt){ err.textContent = 'Write your answer first.'; box.focus(); return; }
+  btn.disabled = true; btn.textContent = 'Sending…';
+  try{
+    var r = await fetch(SUPA+'/rest/v1/rpc/feedback_reply', {
+      method:'POST',
+      headers:{ apikey:KEY, Authorization:'Bearer '+KEY, 'Content-Type':'application/json' },
+      body: JSON.stringify({ p_token: token, p_ask: id, p_reply: txt })
+    });
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    var d = await r.json();
+    if(!d || !d.ok){
+      var why = d && d.error;
+      if(why === 'already'){ boot(); return; }
+      throw new Error(why === 'length' ? 'Please keep it under 2,000 characters.' : 'This question is not on your page any more.');
+    }
+    boot();   // re-read: the page shows what the database now holds, not what we hope it holds
+  }catch(e){
+    btn.disabled = false; btn.textContent = 'Send answer';
+    err.textContent = (e && /^Please|^This/.test(e.message)) ? e.message : 'Not sent — check your connection and try again. Your answer is still in the box.';
+  }
 }
 
 async function boot(){
