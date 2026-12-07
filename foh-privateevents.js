@@ -60,6 +60,8 @@ var PE_STATUS = [
   {k:'sent',      n:'Proposal sent',  pill:'pe-p-sent'},
   {k:'confirmed', n:'Confirmed',      pill:'pe-p-conf'},
   {k:'deposit',   n:'Deposit paid',   pill:'pe-p-dep'},
+  // Giorgia, 5 Dec 2026: not cancelled, paused until the host gives a new date.
+  {k:'hold',      n:'On hold',        pill:'pe-p-hold'},
   {k:'done',      n:'Event done',     pill:'pe-p-done'},
   {k:'lost',      n:'Lost',           pill:'pe-p-lost'}
 ];
@@ -71,6 +73,7 @@ var PE_STATUS_COL = {
   confirmed:{bg:'#B8DEB4', t:'#1C5A25', b:'#4E9E56'},
   deposit:  {bg:'#B3D2EC', t:'#12456E', b:'#3E7FBB'},
   done:     {bg:'#D2D2D2', t:'#3D3D3D', b:'#9E9E9E'},
+  hold:     {bg:'#E3D3EC', t:'#4A2160', b:'#8A57A6'},
   lost:     {bg:'#EDB9B0', t:'#7E1A0C', b:'#BB3A28'}
 };
 var PE_AREAS = ['Piemonte','Cortile','Restaurant terrace','Scala and Bar','Scala lounge','Scala terrace','Full venue'];
@@ -613,7 +616,7 @@ function peInlineErr(el, msg){
 // editor so Valentina is never lost on that long screen. Points her at the exact
 // field/card, or triggers the next action.
 function peEditorNext(e){
-  if(e.status==='done' || e.status==='lost') return null;
+  if(e.status==='done' || e.status==='lost' || e.status==='hold') return null;
   var name = e.client_name || e.company;
   var items = peState.items[e.id]||[];
   var hasFood = items.length>0 || !!e.set_menu || (e.food_price_pp!=null && e.food_price_pp!=='');
@@ -1277,6 +1280,7 @@ function peScrollTop(){
   '.pe-p-dep{background:#B3D2EC;color:#12456E;border:1px solid #3E7FBB;font-weight:600}'+
   '.pe-p-done{background:#D2D2D2;color:#3D3D3D;border:1px solid #9E9E9E;font-weight:600}'+
   '.pe-p-lost{background:#EDB9B0;color:#7E1A0C;border:1px solid #BB3A28;font-weight:600}'+
+  '.pe-p-hold{background:#E3D3EC;color:#4A2160;border:1px solid #8A57A6;font-weight:600}'+
   '.pe-lbl{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:#4F4535;margin:0 0 3px}'+
   '.pe-in{width:100%;font-size:13px;padding:7px 9px;border:1px solid rgba(107,31,42,0.25);border-radius:7px;background:#fff;color:#2C1810;box-sizing:border-box}'+
   'select.pe-in{height:33px}'+
@@ -1590,7 +1594,7 @@ function peEventMatchesQuery(e, q){
 }
 function pePassesStatus(e, f){
   if(f==='all') return true;
-  if(f==='open') return ['draft','sent','confirmed','deposit'].indexOf(e.status)>=0;
+  if(f==='open') return ['draft','sent','confirmed','deposit','hold'].indexOf(e.status)>=0;
   return e.status===f;
 }
 // A summary-pill spotlight: narrows the list to just the events that pill counts.
@@ -1724,6 +1728,7 @@ function peBriefChangedSince(e, log){
 function peNextStep(e){
   var name = e.client_name || e.company;
   if(e.status==='lost') return {label:'Lost', kind:'neutral'};
+  if(e.status==='hold') return {label:'On hold — waiting for a new date', kind:'neutral'};
   if(e.status==='done') return {label:'Done', kind:'success'};
   // A sent team brief is the strongest signal the event is real and ON — the team
   // already has it, so never nag for a client email once the brief has gone out
@@ -1810,7 +1815,7 @@ function peListRow(e){
   // #4 — a held date, at Valentina's request "as a option, not automatic": nothing
   // expires by itself, the chip just turns red once the promise date has passed so
   // she chases the client instead of the date quietly rotting in a draft.
-  if(e.hold_until && ['confirmed','deposit','done','lost'].indexOf(e.status)<0){
+  if(e.hold_until && ['confirmed','deposit','done','lost','hold'].indexOf(e.status)<0){
     var expired = String(e.hold_until).slice(0,10) < peToday();
     parts.push(expired
       ? '<b style="color:#B00020">HOLD EXPIRED '+peDLabel(e.hold_until)+' — chase or release</b>'
@@ -1842,8 +1847,8 @@ function peListRow(e){
   '</div>';
 }
 function peRenderList(){
-  var filters = [['open','Open'],['draft','Draft'],['sent','Sent'],['confirmed','Confirmed'],['deposit','Deposit paid'],['done','Done'],['lost','Lost'],['all','All']];
-  var filterName = {open:'Open',draft:'Draft',sent:'Sent',confirmed:'Confirmed',deposit:'Deposit paid',done:'Done',lost:'Lost',all:'All'};
+  var filters = [['open','Open'],['draft','Draft'],['sent','Sent'],['confirmed','Confirmed'],['deposit','Deposit paid'],['hold','On hold'],['done','Done'],['lost','Lost'],['all','All']];
+  var filterName = {open:'Open',draft:'Draft',sent:'Sent',confirmed:'Confirmed',deposit:'Deposit paid',hold:'On hold',done:'Done',lost:'Lost',all:'All'};
   // If the book is back down to a single lead, drop any leftover lead filter BEFORE
   // filtering, so a stale "Mine"/person selection can never silently hide events.
   // Same for a person (or "Mine") with nothing in the current tab — their chip is
@@ -2043,11 +2048,13 @@ var PE_STAGE = {
   prospect:  {n:'Prospect',  d:'Has a date, not quoted yet'},
   tentative: {n:'Tentative', d:'Quoted, waiting on the client'},
   converted: {n:'Converted', d:'Confirmed, deposit paid or delivered'},
+  hold:      {n:'On hold',   d:'Paused until the host gives a new date'},
   lost:      {n:'Lost',      d:'Gone'}
 };
 function peIsConverted(e){ return ['confirmed','deposit','done'].indexOf(e.status) >= 0; }
 function peStage(e){
   if(e.status === 'lost') return 'lost';
+  if(e.status === 'hold') return 'hold';    // counted nowhere until it has a new date
   if(peIsConverted(e)) return 'converted';   // a confirmed booking is converted even with no date yet
   if(!e.event_date) return 'lead';           // unconfirmed AND undated = a lead, deliberately NOT pipeline
   return e.status === 'sent' ? 'tentative' : 'prospect';
@@ -2264,7 +2271,7 @@ function peCalPrint(withMoney){
   while(col<7){ h += cell('', 'off'); col++; }
   h += '</tr></tbody></table></div>';
   h += '<div class="cal-key">'+[['sent','Proposal sent'],['confirmed','Confirmed'],['deposit','Deposit paid'],
-        ['draft','Draft'],['done','Done'],['lost','Lost']].map(function(l){
+        ['draft','Draft'],['hold','On hold'],['done','Done'],['lost','Lost']].map(function(l){
     var c = PE_STATUS_COL[l[0]];
     return '<span><i style="background:'+c.bg+';border-color:'+c.b+'"></i>'+l[1]+'</span>';
   }).join('')+'<span class="pr">Printed '+peEsc(peDLabel(today))+'</span></div>';
@@ -2947,7 +2954,7 @@ function peRenderCalendar(){
     '<span style="font-size:11px;color:#574232">Landscape A4 · names, guests, time and area</span>'+
     '<button class="pe-btn sm" style="margin-left:auto" onclick="peHlOpen(null)">&#9733; Add to kitchen home</button></div>';
   // colour legend — a tidy card so the meaning of each colour is always in view
-  var legend = [['sent','Proposal sent'],['confirmed','Confirmed'],['deposit','Deposit paid'],['draft','Draft'],['done','Done'],['lost','Lost']];
+  var legend = [['sent','Proposal sent'],['confirmed','Confirmed'],['deposit','Deposit paid'],['draft','Draft'],['hold','On hold'],['done','Done'],['lost','Lost']];
   h += '<div style="display:flex;flex-wrap:wrap;gap:7px 14px;background:#FBF7F1;border:1px solid rgba(107,31,42,0.14);border-radius:10px;padding:9px 13px;margin-bottom:12px;font-size:11.5px;color:#5A3A1E">'+legend.map(function(l){
     var c = PE_STATUS_COL[l[0]];
     return '<span style="display:inline-flex;align-items:center;gap:6px"><span style="width:13px;height:13px;border-radius:4px;background:'+c.bg+';border:1px solid '+c.b+'"></span>'+l[1]+'</span>';
@@ -3335,7 +3342,7 @@ function peGuideEventView(){
     '<span class="pe-tab" onclick="peGo(\''+bt.view+'\')">‹ Back to '+bt.label+'</span>'+
     '<span style="font-size:13px;color:#400207;font-weight:600">'+peEsc(e.client_name||e.company||'Event')+'</span></div>';
   h += peViewBanner();
-  if(!lost){
+  if(!lost && e.status!=='hold'){
     h += '<div style="display:flex;align-items:center;gap:4px;margin-bottom:16px;font-size:9.5px">'+stages.map(function(s,i){
       var done=i<idx, cur=i===idx;
       var seg = i<stages.length-1 ? '<span style="flex:1;height:1px;background:'+(i<idx?'#BAD5B5':'#E3D5C2')+'"></span>' : '';
@@ -3348,6 +3355,9 @@ function peGuideEventView(){
   if(lost){
     title = 'Marked as lost';
     sub = 'This booking is out of your open pipeline. Open the full event to reopen it or see why.';
+  } else if(e.status==='hold'){
+    title = 'On hold';
+    sub = 'Not cancelled — waiting for the host to give a new date. When they do, open the full event, change the date and tap the status it goes back to.';
   } else if(e.status==='done'){
     title = 'All set — event done';
     sub = 'Nothing left to do here. Grande!';
@@ -3422,9 +3432,16 @@ function peRenderEvent(){
   h += peViewBanner();
 
   // status stepper — read-only users see where the event stands, but can't move it
-  h += '<div class="pe-steps">'+PE_STATUS.filter(function(s){return s.k!=='lost';}).map(function(s){
+  h += '<div class="pe-steps">'+PE_STATUS.filter(function(s){return s.k!=='lost' && s.k!=='hold';}).map(function(s){
     return '<span class="pe-step'+(e.status===s.k?' cur':'')+'"'+(ce?' onclick="peSetStatus(\''+e.id+'\',\''+s.k+'\')"':' style="cursor:default"')+'>'+s.n+'</span>';
-  }).join('')+'<span class="pe-step'+(e.status==='lost'?' cur':'')+'" style="margin-left:auto'+(ce?'':';cursor:default')+'"'+(ce?' onclick="peSetStatus(\''+e.id+'\',\'lost\')"':'')+'>Lost</span></div>';
+  }).join('')+'<span class="pe-step'+(e.status==='hold'?' cur':'')+'" style="margin-left:auto'+(ce?'':';cursor:default')+'"'+(ce?' onclick="peSetStatus(\''+e.id+'\',\'hold\')"':'')+'>On hold</span>'+
+    '<span class="pe-step'+(e.status==='lost'?' cur':'')+'"'+(ce?' onclick="peSetStatus(\''+e.id+'\',\'lost\')"':' style="cursor:default"')+'>Lost</span></div>';
+  if(e.status==='hold'){
+    var hs = null;
+    log.forEach(function(l){ if(!hs && l.action==='status' && /→ hold$/.test(String(l.detail||''))) hs = l.created_at; });
+    h += '<div style="font-size:12px;color:#4A2160;margin:-4px 0 10px">On hold'+(hs?' since '+peDLabel(String(hs).slice(0,10)):'')+
+      ' — not cancelled, waiting for the host to give a new date. It is off the kitchen and hostess lists and out of the revenue and pipeline figures. When the new date comes, change the date and tap the status it goes back to.</div>';
+  }
   if(e.status==='lost'){
     var lr = null;
     log.forEach(function(l){ if(!lr && l.action==='lost') lr = String(l.detail||'').replace(/^.*?→ lost — /,''); });
@@ -4732,6 +4749,7 @@ async function peSetStatus(id, status){
   // #11 — Confirmed / Deposit paid are real commitments the kitchen and hostess
   // act on. Name the consequence before flipping.
   if(status==='confirmed' && !(await peConfirm({title:'Mark as Confirmed?', html:'The kitchen and hostess team treat this as <b>ON</b> — they will prep and staff for it.', ok:'Mark Confirmed', cancel:'Not yet'}))) return;
+  if(status==='hold' && !(await peConfirm({title:'Put this event on hold?', html:'Not cancelled — paused until the host gives a new date. It comes <b>off</b> the kitchen and hostess lists and out of the pipeline and revenue figures. You find it under <b>On hold</b>.', ok:'Put on hold', cancel:'Not yet'}))) return;
   if(status==='deposit' && !(await peConfirm({title:'Mark Deposit paid?', body:'This records the client’s deposit as received and keeps the event confirmed.', ok:'Mark Deposit paid', cancel:'Not yet'}))) return;
   var was = e.status;
   var r = await sb.from('events_desk').update({status:status, updated_by:peActor(), updated_at:new Date().toISOString()}).eq('id', id);
@@ -4741,6 +4759,8 @@ async function peSetStatus(id, status){
   renderMain();
   if(status==='confirmed'){
     peToast('Confirmed ✓ — now send the event brief so the kitchen and hostess have it.');
+  } else if(status==='hold'){
+    peToast('On hold ✓ — it stays under Open and On hold until the new date comes');
   } else if(status==='done'){
     // The reason this feature exists: an event marked done with no revenue typed
     // used to just sit at AED 0 until someone remembered. The till figure is
@@ -4762,7 +4782,12 @@ var PE_LOST_REASONS = ['Price too high','Date not available','Chose another venu
 // could total up what we kept vs refunded. When (and only when) the booking is in a
 // paid state, the lost modal now asks — Kept / Refunded / Moved to another date.
 var PE_DEPOSIT_OUTCOMES = ['Deposit kept','Deposit refunded','Deposit moved to another date'];
-function peHadDeposit(e){ return !!e && ['deposit','done'].indexOf(e.status)>=0; }
+function peHadDeposit(e){
+  if(!e) return false;
+  if(['deposit','done'].indexOf(e.status)>=0) return true;
+  if(e.status!=='hold') return false;   // held: look back at whether it was ever paid
+  return (peState.log[e.id]||[]).some(function(l){ return l.action==='status' && /^deposit →|→ deposit$/.test(String(l.detail||'')); });
+}
 function peChipGroupHTML(list){
   return list.map(function(r){
     return '<span class="pe-chip" onclick="var p=this.parentNode;p.querySelectorAll(\'.pe-chip\').forEach(function(c){c.classList.remove(\'on\')});this.classList.add(\'on\')">'+r+'</span>';
@@ -11287,6 +11312,7 @@ function peRenderReport(){
     {n:'Converted — no deposit yet', st:['confirmed']},
     {n:'Tentative — quoted, awaiting the client', st:['sent']},
     {n:'Prospect — dated, not quoted yet', st:['draft']},
+    {n:'On hold — waiting for a new date', st:['hold']},
     {n:'Lost', st:['lost']}
   ];
   var monthEvents = peState.events.filter(function(e){ return e.event_date && peMonthKey(e.event_date)===mk && peReportLeadMatch(e); })
