@@ -5933,6 +5933,7 @@ function fohSchedWeekTableHtml(weekStart, opts){
         '<input type="text" class="sch-add-role-inp" id="foh-sadd-role-'+sec.key.replace(/[^a-z0-9]/gi,'_')+'" placeholder="Role" />' +
         '<button class="dish-move-yes" onclick="fohSchedSaveNewStaff(\''+sec.key+'\')">Add</button>' +
         '<button class="dish-move-no" onclick="fohSchedHideAddStaff(\''+sec.key+'\')">Cancel</button>' +
+        fohSchedMoveHereHtml(sec.key) +
       '</div>' +
     '</td></tr>';
   });
@@ -6438,6 +6439,7 @@ async function fohSchedUndoLast(){
     if(c.prev){ fohSchedRoster[c.key]=c.prev; upserts.push(c.prev); }
     else { delete fohSchedRoster[c.key]; deletes.push(c); }
   });
+  if(u.resection){ var rsx=(fohSchedStaff||[]).find(function(s){ return s.id===u.resection.id; }); if(rsx){ rsx.section=u.resection.section; rsx.sort_order=u.resection.sort_order; } }
   fohRenderSchedWeek();
   fohSchedRenderUndoBtn();
   if(!FOH_DEV_READ_ONLY && !fohSchedPlanMode){
@@ -6446,6 +6448,7 @@ async function fohSchedUndoLast(){
       for(var i=0;i<deletes.length;i++){ var d=deletes[i]; var dr=await fohRosterDelete({ids:[d.staffId],from:d.date,to:d.date},{quiet:true}); if(dr.error) throw dr.error; }
       // Undoing a "remove person" has to put the PERSON back, not only their days.
       if(u.reactivate){ var ra=await sb.from('foh_staff').update({active:true}).eq('id',u.reactivate); if(ra.error) throw ra.error; }
+      if(u.resection){ var rsr=await sb.from('foh_staff').update({section:u.resection.section, sort_order:u.resection.sort_order}).eq('id',u.resection.id); if(rsr.error) throw rsr.error; }
     }catch(e){ console.error('Undo sync error',e); alert('Undo could not reach the server: '+(e.message||e)+'\nReopen the schedule to be sure it matches.'); }
     // The name may have left fohSchedStaff entirely, so rebuild from the database
     // rather than guess — the grid must show what was just written, not a patch of it.
@@ -6716,7 +6719,7 @@ function fohSchedShowAddStaff(sectionKey){
   document.querySelectorAll('.sch-add-staff-panel.show').forEach(function(p){ p.classList.remove('show'); });
   var sk=sectionKey.replace(/[^a-z0-9]/gi,'_');
   var panel=document.getElementById('foh-sadd-'+sk);
-  if(panel){ panel.classList.add('show'); panel.querySelector('.sch-add-name-inp').focus(); }
+  if(panel){ fohSchedFillMoveHere(sectionKey); panel.classList.add('show'); panel.querySelector('.sch-add-name-inp').focus(); }
 }
 function fohSchedHideAddStaff(sectionKey){
   var sk=sectionKey.replace(/[^a-z0-9]/gi,'_');
@@ -6730,6 +6733,21 @@ async function fohSchedSaveNewStaff(sectionKey){
   var name=nameInp?nameInp.value.trim():'';
   var role=roleInp?roleInp.value.trim():'';
   if(!name||!role){ alert('Please enter both name and role.'); return; }
+  // Typing someone who is already on the team must not make a second copy of them
+  // (Alessandro, 5 Dec 2026: he added Khun again under Restaurant to move him there).
+  var twin = fohSchedSameName(name);
+  if(twin && fohSchedAddAnyway !== sk){
+    {
+      var here = twin.section === sectionKey;
+      fohSchedAddHint(sk, here
+        ? fohEvEsc(twin.name)+' is already in this section.'
+        : fohEvEsc(twin.name)+' is already on the schedule under '+fohEvEsc(fohSchedSectionLabel(twin.section))+'. '+
+          '<button class="dish-move-yes" onclick="fohSchedMoveHere(\''+sectionKey+'\',\''+twin.id+'\')">Move '+fohEvEsc(twin.name)+' here</button> '+
+          '<button class="dish-move-no" onclick="fohSchedAddAnyway=\''+sk+'\';fohSchedSaveNewStaff(\''+sectionKey+'\')">Add a different person</button>');
+    }
+    return;
+  }
+  fohSchedAddAnyway = null;
   fohSchedHideAddStaff(sectionKey);
   var sortOrder=fohSchedStaff.filter(function(s){ return s.section===sectionKey; }).length+1;
   var tempId='temp-'+Date.now();
@@ -6780,6 +6798,85 @@ async function fohSchedMoveStation(staffId, mpid){
     var res=await sb.from('foh_staff').update({section:target}).eq('id',staffId);
     if(res.error){ console.error('Move error:',res.error); fohLoadSchedData().then(fohRenderSchedWeek); }
   }
+}
+
+// ── Move someone into a section from its "+ Add staff" panel (everyday schedule) ──
+// Until 7 Dec 2026 a section could only be changed inside Plan, so on the everyday
+// grid the only way to "move" someone was to add them again, which made a copy
+// with no shifts and no ID. This moves the SAME record: shifts, Employee ID and
+// clock-ins go with the person. Past weeks show them in the new section too (the
+// section is one value per person, as it always was with Plan's Move). Undoable.
+var fohSchedAddAnyway = null;   // panel key whose "Add a different person" was pressed
+function fohSchedNormName(n){ return String(n||'').toLowerCase().replace(/\s+/g,' ').trim(); }
+function fohSchedSameName(name){
+  var want = fohSchedNormName(name);
+  return (fohSchedStaff||[]).find(function(s){ return s.active!==false && fohSchedNormName(s.name)===want; }) || null;
+}
+function fohSchedSectionLabel(key){ var f=FOH_SECTIONS.find(function(x){ return x.key===key; }); return f ? f.label : (key||'no section'); }
+function fohSchedMoveHereHtml(sectionKey){
+  var sk = sectionKey.replace(/[^a-z0-9]/gi,'_');
+  // Capped at the screen width: on a phone the grid is far wider than the screen,
+  // and a full-width line would put the list and its button off to the right.
+  // The outer line is full width so it always wraps onto its own row; the inner box
+  // carries the cap (a capped flex item would sit beside Cancel, off the screen).
+  return '<div id="foh-sadd-hint-'+sk+'" style="display:none;flex-basis:100%;text-align:left;font-size:12px;color:var(--ink,#2B2118);margin:2px 0"></div>' +
+    '<div style="flex-basis:100%">' +
+    '<div style="max-width:calc(100vw - 32px);display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:2px">' +
+      '<span style="font-size:12px;opacity:.75">or move someone here:</span>' +
+      '<select class="dish-move-select" id="foh-sadd-mv-'+sk+'" style="flex:1 1 150px;min-width:0;max-width:260px"></select>' +
+      '<button class="dish-move-yes" onclick="fohSchedMoveHere(\''+sectionKey+'\')">Move here</button>' +
+    '</div></div>';
+}
+function fohSchedAddHint(sk, html){
+  var h = document.getElementById('foh-sadd-hint-'+sk);
+  if(!h) return;
+  h.innerHTML = '<div style="max-width:calc(100vw - 32px)">'+html+'</div>';
+  h.style.display = 'block';
+}
+function fohSchedFillMoveHere(sectionKey){
+  var sk = sectionKey.replace(/[^a-z0-9]/gi,'_');
+  var sel = document.getElementById('foh-sadd-mv-'+sk);
+  var hint = document.getElementById('foh-sadd-hint-'+sk);
+  if(hint){ hint.style.display='none'; hint.innerHTML=''; }
+  fohSchedAddAnyway = null;
+  if(!sel) return;
+  var people = (fohSchedStaff||[]).filter(function(s){ return s.active!==false && s.section!==sectionKey && String(s.id).indexOf('temp-')!==0; })
+    .sort(function(a,b){ return String(a.name).localeCompare(String(b.name)); });
+  sel.innerHTML = '<option value="">Choose a person…</option>' + people.map(function(s){
+    return '<option value="'+fohEvEsc(s.id)+'">'+fohEvEsc(s.name)+' — '+fohEvEsc(fohSchedSectionLabel(s.section))+'</option>';
+  }).join('');
+}
+async function fohSchedMoveHere(sectionKey, staffId){
+  if(!fohSchedGuard(function(){ fohSchedMoveHere(sectionKey, staffId); })) return;
+  var sk = sectionKey.replace(/[^a-z0-9]/gi,'_');
+  if(!staffId){ var sel=document.getElementById('foh-sadd-mv-'+sk); staffId = sel ? sel.value : ''; }
+  if(!staffId){
+    fohSchedAddHint(sk, 'Choose who to move first.');
+    return;
+  }
+  var staff = (fohSchedStaff||[]).find(function(s){ return s.id===staffId; });
+  if(!staff || staff.section===sectionKey){ fohSchedHideAddStaff(sectionKey); return; }
+  var from = { id:staff.id, section:staff.section, sort_order:staff.sort_order };
+  var newOrd = fohSchedStaff.filter(function(s){ return s.section===sectionKey && s.id!==staff.id; })
+    .reduce(function(m,s){ return Math.max(m, Number(s.sort_order)||0); }, 0) + 1;
+  fohSchedHideAddStaff(sectionKey);
+  staff.section = sectionKey; staff.sort_order = newOrd;
+  fohSchedStaff = fohSchedStaff.filter(function(s){ return s!==staff; }); fohSchedStaff.push(staff);   // last in the new section
+  fohRenderSchedWeek();
+  if(fohSchedPlanMode) return;   // planning: captured into the draft — Bring live writes it
+  fohSchedUndoStack.push({ label:'move '+staff.name+' to '+fohSchedSectionLabel(sectionKey), cells:[], resection:from, reload:true });
+  if(fohSchedUndoStack.length>25) fohSchedUndoStack.shift();
+  fohSchedRenderUndoBtn();
+  if(FOH_DEV_READ_ONLY){ toast(staff.name+' moved on screen only — this DEV page does not save.'); return; }
+  var res = await sb.from('foh_staff').update({ section:sectionKey, sort_order:newOrd }).eq('id', staff.id).select('id');
+  if(res.error || !res.data || !res.data.length){
+    console.error('Move here error:', res.error || 'no row updated');
+    fohSchedUndoStack.pop(); fohSchedRenderUndoBtn();
+    toast('Could not move '+staff.name+' — nothing was changed.', true);
+    await fohLoadSchedData(); fohRenderSchedWeek();
+    return;
+  }
+  toast(staff.name+' moved to '+fohSchedSectionLabel(sectionKey)+'. Shifts and ID stay with them. You can Undo this.');
 }
 
 // ── Sections from the database (foh_sections) — falls back to the hardcoded 10 ──
