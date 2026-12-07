@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Staff incentives</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+/* Staff incentives (7 Dec 2026, Alessandro's "Tell us" 6b35af81). The page only shows; every number, every rule and
+   every "who may do what" is decided in the `inc` edge function, from what Simphony was read to say each morning. */
+:root{--vino:#6B1F2A;--gold:#E9CC8E;--ink:#2A2320;--soft:#6E6259;--mid:#4A403A;--line:#E6DACB;--rule:#F0E7DC;--bg:#F6F1EA;--ok:#1F6B3A;--wait:#8A5A00;--serif:'Playfair Display',Georgia,serif}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Inter,system-ui,'Segoe UI',sans-serif}
+.top{background:var(--vino);height:52px;display:flex;align-items:center;justify-content:space-between;padding:0 24px;color:#fff}
+.top b{font-family:var(--serif);font-size:20px;font-weight:500;letter-spacing:.5px}.top span{font-size:13px;opacity:.9}
+.embed .top{display:none}
+.wrap{max-width:972px;margin:0 auto;padding:24px 16px 48px;display:flex;flex-direction:column;gap:18px}
+.wrap.narrow{max-width:480px;gap:14px;padding-top:16px}
+.hero{background:var(--vino);color:#fff;border-radius:14px;padding:24px 28px;display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between}
+.narrow .hero{padding:18px}
+.hero .k{color:var(--gold);font-size:12px;font-weight:600;letter-spacing:1.6px;text-transform:uppercase}
+.hero h1{margin:4px 0;font-family:var(--serif);font-size:34px;font-weight:600}
+.narrow .hero h1{font-size:26px}
+.hero .s{font-size:14px;color:#F3E6E8}
+.hero .acts{display:flex;gap:8px;flex-wrap:wrap}
+.gold{background:var(--gold);color:#3A1018;border:0;font:600 14px Inter,sans-serif;padding:12px 18px;border-radius:10px;min-height:44px;cursor:pointer}
+.ghost-w{background:none;color:#fff;border:1px solid rgba(255,255,255,.6);font:600 14px Inter,sans-serif;padding:12px 18px;border-radius:10px;min-height:44px;cursor:pointer}
+.chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.chip{font:600 14px Inter,sans-serif;padding:10px 16px;min-height:44px;border-radius:999px;border:1px solid #D9C9B8;background:#fff;color:var(--ink);cursor:pointer}
+.chip[aria-pressed=true]{border-color:var(--vino);background:var(--vino);color:#fff}
+.grow{flex:1 1 auto}.meta{font-size:13px;color:var(--soft)}
+.custom{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px}
+.custom input{height:44px;border:1px solid #D9C9B8;border-radius:10px;padding:0 10px;font:15px Inter,sans-serif;background:#fff}
+.tabs{display:flex;border-bottom:1px solid #D9C9B8;flex-wrap:wrap}
+.tab{font:500 15px Inter,sans-serif;padding:12px 18px;min-height:44px;border:0;border-bottom:3px solid transparent;background:transparent;color:var(--mid);cursor:pointer}
+.tab[aria-pressed=true]{font-weight:600;border-bottom-color:var(--vino);color:var(--vino)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px 18px;display:flex;flex-direction:column;gap:8px}
+.card h2{margin:0;font-family:var(--serif);font-size:19px;font-weight:600}
+.card h3{margin:0;font-family:var(--serif);font-size:20px;font-weight:600}
+.head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.rew{font-size:13px;font-weight:700;color:var(--vino);white-space:nowrap}
+.row{display:flex;justify-content:space-between;gap:10px;font-size:14px;padding:5px 0;border-top:1px solid var(--rule)}
+.row b{font-weight:600;white-space:nowrap}
+.rank{display:grid;grid-template-columns:28px 1fr auto;gap:10px;font-size:14px;padding:6px 0;border-top:1px solid var(--rule);align-items:center}
+.rank i{font-style:normal;color:var(--soft);font-weight:600}
+.st{font-size:13px;font-weight:600}.st.ok{color:var(--ok)}.st.wait{color:var(--wait)}.st.agree{color:var(--vino)}
+details.card{padding:14px 18px;font-size:14px;color:var(--mid);display:block}
+details.card summary{font-weight:600;color:var(--ink);cursor:pointer;min-height:24px}
+details.card p{margin:10px 0 0}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.tile{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:4px}
+.tile .l{font-size:12px;color:var(--soft)}.tile .v{font-family:var(--serif);font-size:28px;font-weight:600}
+.tile .n{font-size:12px}
+.rr{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--rule)}
+.rr:last-child{border-bottom:0}.rr .t{font-size:15px;font-weight:600}.rr .d{font-size:12px;color:var(--soft)}.rr .x{font-size:15px;font-weight:700;white-space:nowrap}
+.btn{font:600 14px Inter,sans-serif;padding:10px 16px;min-height:44px;border-radius:10px;border:0;background:var(--vino);color:#fff;cursor:pointer}
+.btn.line{border:1px solid var(--vino);background:#fff;color:var(--vino)}
+.btn:disabled{background:#D9CFC5;color:var(--mid);cursor:default;border:0}
+.btn.sm{font-size:13px;padding:8px 14px}
+.link{background:none;border:0;color:var(--vino);text-decoration:underline;font:14px Inter,sans-serif;cursor:pointer;min-height:44px;padding:0 4px}
+.msg{background:#FBEDEA;border:1px solid #E8C5BE;color:#7A1C12;border-radius:10px;padding:10px 14px;font-size:14px}
+.good{background:#EAF3EC;border:1px solid #BFD9C5;color:var(--ok);border-radius:10px;padding:10px 14px;font-size:14px}
+.door{max-width:420px;margin:40px auto;text-align:center}
+.door input{width:100%;height:50px;border:1px solid #D9C9B8;border-radius:10px;font:20px Inter,sans-serif;text-align:center;letter-spacing:.2em;margin:12px 0 4px}
+.door .btn{width:100%;margin-top:10px}
+.tbl{overflow-x:auto}
+.tr{display:grid;grid-template-columns:1.1fr 1.8fr .9fr .8fr 1fr 64px;gap:12px;font-size:14px;padding:10px 0;border-top:1px solid var(--rule);align-items:start;min-width:760px}
+.tr.h{font-size:12px;font-weight:600;color:var(--soft);text-transform:uppercase;letter-spacing:.6px;border-top:0;padding:8px 0}
+.nm{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--rule);flex-wrap:wrap}
+.nm .acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+select,.ed input[type=text],.ed input[type=number],.ed textarea{height:44px;border:1px solid #D9C9B8;border-radius:10px;padding:0 10px;font:15px Inter,sans-serif;background:#fff;color:var(--ink)}
+.ed{display:flex;flex-direction:column;gap:12px}
+.ed label{font-size:13px;font-weight:600;color:var(--mid);display:flex;flex-direction:column;gap:4px}
+.ed .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.ed textarea{height:70px;padding:8px 10px;resize:vertical}
+.picks{display:flex;flex-wrap:wrap;gap:6px;max-height:220px;overflow:auto;border:1px solid var(--rule);border-radius:10px;padding:8px}
+.pick{font:13px Inter,sans-serif;padding:8px 12px;min-height:40px;border-radius:999px;border:1px solid #D9C9B8;background:#fff;cursor:pointer;color:var(--ink)}
+.pick[aria-pressed=true]{background:var(--vino);border-color:var(--vino);color:#fff}
+.chk{flex-direction:row!important;align-items:center;gap:10px!important;min-height:44px}
+.chk input{width:22px;height:22px}
+.rv{border-top:1px solid var(--rule);padding:10px 0;display:flex;flex-direction:column;gap:6px;font-size:14px}
+.rv q{color:var(--mid)}.rv mark{background:#F7E7B9;padding:0 2px}
+.muted{color:var(--soft);font-size:13px}
+.loading{padding:40px;text-align:center;color:var(--soft)}
+</style>
+</head><body>
+<div class="top"><b>Roberto&rsquo;s</b><span>Front of House</span></div>
+<div id="app"><div class="loading">Loading&hellip;</div></div>
+<script>
+var FN = 'https://paoaivwtkzujmrgrfjuq.supabase.co/functions/v1/inc';
+var KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBhb2Fpdnd0a3p1am1yZ3JmanVxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODEwNzAxMzAsImV4cCI6MjA5NjY0NjEzMH0.VynG9PBeIaqRG2lkMEuzskkcB11EhR-UfO9eGYsaUxk';
+var WHO = 'foh-incentives-who';
+var EMBED = /[?&]embed=1/.test(location.search);
+if(EMBED) document.body.classList.add('embed');
+var S = { emp:'', jwt:'', me:null, view:'board', period:'month', from:'', to:'', tab:'earn', board:null, mine:null, mgr:null, err:'', note:'', edit:null, open:{} };
+var app = document.getElementById('app');
+
+function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function call(body){
+  body.emp = S.emp; body.jwt = S.jwt;
+  return fetch(FN, { method:'POST', headers:{ 'Content-Type':'application/json', apikey:KEY, Authorization:'Bearer '+KEY }, body:JSON.stringify(body), cache:'no-store' })
+    .then(function(r){ return r.json().catch(function(){ return { ok:false, error:'error' }; }); })
+    .catch(function(){ return { ok:false, error:'net' }; });
+}
+function say(e){
+  return ({ no_emp:'That Employee ID is not on the FOH staff list.', net:'No connection. Nothing was lost; try again.', staff_only:'My incentives opens with your own Employee ID.',
+    not_manager:'Only a manager can open this.', read_only:'A master code can look but not change anything. Sign in to the app as a manager to change it.',
+    no_pos_name:'That POS name is no longer on the list. Reload.', need_name:'Give the reward a name.', bad_number:'Amounts and minimums are numbers of 0 or more.',
+    ready_needs_pay:'Before it can pay, say how much it pays.', ready_needs_buttons:'Before it can pay, pick at least one POS group or button.',
+    month_open:'This month is not closed yet: it opens once every day is read.', link_first:'Some people who earned a reward have no POS name linked. Link them first.' })[e] || 'Something went wrong. Try again.';
+}
+function appToken(){
+  try{ for(var i = 0; i < localStorage.length; i++){ var k = localStorage.key(i);
+    if(/^sb-.*-auth-token$/.test(k)){ var v = JSON.parse(localStorage.getItem(k) || 'null'); var t = v && (v.access_token || (v.currentSession && v.currentSession.access_token)); if(t) return t; } } }catch(e){}
+  return '';
+}
+function remembered(){ try{ return sessionStorage.getItem(WHO) || ''; }catch(e){ return ''; } }
+function remember(v){ try{ if(v) sessionStorage.setItem(WHO, v); else sessionStorage.removeItem(WHO); }catch(e){} }
+var MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'], MONTH = ['January','February','March','April','May','June','July','August','September','October','November','December'], DOW = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+function dd(iso){ if(!iso) return ''; var d = new Date(iso + 'T00:00:00Z'); return DOW[d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + MON[d.getUTCMonth()]; }
+function dshort(iso){ var d = new Date(iso + 'T00:00:00Z'); return d.getUTCDate() + ' ' + MON[d.getUTCMonth()]; }
+function when(ts){ if(!ts) return ''; var d = new Date(ts); return d.toLocaleDateString('en-GB', { weekday:'short', day:'numeric', month:'short', timeZone:'Asia/Dubai' }) + ', ' + d.toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit', timeZone:'Asia/Dubai' }); }
+function aed(n){ return Math.round(Number(n) || 0).toLocaleString('en-US'); }
+function monthName(m){ return MONTH[parseInt(m.slice(5, 7), 10) - 1]; }
+function on(id, ev, fn){ var e = document.getElementById(id); if(e) e[ev] = fn; }
+function each(sel, fn){ Array.prototype.forEach.call(app.querySelectorAll(sel), fn); }
+
+/* ---------- sign in ---------- */
+function boot(){
+  S.emp = remembered(); S.jwt = appToken();
+  if(S.emp || S.jwt) return signIn(S.emp, true);
+  door();
+}
+function door(){
+  app.innerHTML = '<div class="wrap"><div class="card door"><div class="meta" style="letter-spacing:.16em;text-transform:uppercase;font-weight:600">Roberto&rsquo;s</div>' +
+    '<h1 style="font-family:var(--serif);font-weight:600;margin:4px 0">Staff incentives</h1><div class="meta">Enter your Employee ID to open it.</div>' +
+    '<input id="id" type="text" inputmode="numeric" autocomplete="off" placeholder="Employee ID" aria-label="Employee ID">' +
+    (S.err ? '<div class="msg" role="alert">' + esc(S.err) + '</div>' : '') + '<button class="btn" id="go">Open</button>' +
+    (S.jwt ? '<button class="btn line" id="mgr">I am signed in to the app as a manager</button>' : '') + '</div></div>';
+  S.err = '';
+  var i = document.getElementById('id'); setTimeout(function(){ try{ i.focus(); }catch(e){} }, 50);
+  on('go', 'onclick', function(){ var v = i.value.trim(); if(!v){ S.err = 'Enter your Employee ID.'; return door(); } signIn(v); });
+  i.addEventListener('keydown', function(e){ if(e.key === 'Enter') document.getElementById('go').click(); });
+  on('mgr', 'onclick', function(){ signIn(''); });
+}
+function signIn(emp, quiet){
+  S.emp = emp;
+  call({ action:'who' }).then(function(r){
+    if(!r.ok){ remember(''); S.emp = ''; if(!quiet || emp) S.err = say(r.error); return door(); }
+    remember(emp); S.me = r; S.view = 'board'; loadBoard();
+  });
+}
+
+/* ---------- the team board ---------- */
+function loadBoard(){
+  var b = { action:'board', period:S.period }; if(S.period === 'custom'){ b.from = S.from; b.to = S.to; }
+  call(b).then(function(r){ if(!r.ok){ S.err = say(r.error); } else S.board = r; board(); });
+}
+function rangeLine(r){
+  var t = r.from === r.to ? dshort(r.from) : (r.from.slice(5, 7) === r.to.slice(5, 7) ? new Date(r.from + 'T00:00:00Z').getUTCDate() + '–' + dshort(r.to) : dshort(r.from) + ' – ' + dshort(r.to));
+  return t + ' · ' + r.days_read + (r.days_read === 1 ? ' day' : ' days') + ' read · AED net, before tax';
+}
+function board(){
+  var r = S.board, me = S.me, h = '<div class="wrap">';
+  h += '<div class="hero"><div><div class="k">Sales &amp; guest engagement</div><h1>Staff incentives</h1><div class="s">' +
+    (r ? MONTH[new Date(r.to + 'T00:00:00Z').getUTCMonth()] + ' · ' + (r.read_up_to ? 'Simphony read up to ' + dd(r.read_up_to) : 'Simphony not read yet') + (r.checked ? ' · checked ' + when(r.checked) : '') : '') + '</div></div><div class="acts">' +
+    (me.staff ? '<button class="gold" id="mine">My incentives</button>' : '') + (me.manager ? '<button class="' + (me.staff ? 'ghost-w' : 'gold') + '" id="rules">Rules, names and payouts</button>' : '') + '</div></div>';
+  if(S.err){ h += '<div class="msg" role="alert">' + esc(S.err) + '</div>'; S.err = ''; }
+  h += '<div class="chips">' + [['today','Today'],['week','This week'],['month','This month'],['custom','Custom dates']].map(function(p){
+    return '<button class="chip" data-p="' + p[0] + '" aria-pressed="' + (S.period === p[0]) + '">' + p[1] + '</button>'; }).join('') +
+    '<span class="grow"></span><span class="meta">' + (r ? rangeLine(r) : '') + '</span></div>';
+  if(S.period === 'custom') h += '<div class="custom"><label>From <input type="date" id="f" value="' + esc(S.from || (r && r.from) || '') + '"></label><label>To <input type="date" id="t" value="' + esc(S.to || (r && r.to) || '') + '"></label><button class="btn sm" id="show">Show</button></div>';
+  if(r){
+    var gaps = [];
+    if(r.missing.length) gaps.push('Not read yet: ' + r.missing.map(dshort).join(', ') + '. It fills in by itself on the next morning read.');
+    if(r.today_unread) gaps.push('Today appears tomorrow morning, once Simphony is read.');
+    if(gaps.length) h += '<div class="meta">' + esc(gaps.join(' ')) + '</div>';
+  }
+  h += '<div class="tabs">' + [['earn','Sell &amp; earn'],['score','Monthly score'],['guests','Guest recognition'],['total','Total sales']].map(function(t){
+    return '<button class="tab" data-t="' + t[0] + '" aria-pressed="' + (S.tab === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</div>';
+  if(!r) h += '<div class="loading">Loading&hellip;</div>';
+  else if(S.tab === 'earn'){
+    h += '<div class="grid">' + r.cards.map(function(c){
+      return '<div class="card"><div class="head"><h2>' + esc(c.name) + '</h2><span class="rew">' + esc(c.reward) + '</span></div><span class="meta">' + esc(c.rule) + '</span>' +
+        (c.top.length ? c.top.map(function(x){ return '<div class="row"><span>' + esc(x.who) + '</span><b>' + esc(x.n) + '</b></div>'; }).join('') : '<div class="row"><span class="muted">None in these dates</span><b>0</b></div>') +
+        '<span class="st ' + c.kind + '">' + esc(c.status) + '</span></div>'; }).join('') + '</div>';
+    h += totals(r, 6);
+  }
+  else if(S.tab === 'total') h += totals(r, 999);
+  else if(S.tab === 'guests'){
+    h += '<div class="card"><h2>Guests who named the team</h2><span class="meta">Google reviews of 4 or 5 stars in these dates that name a team member. A manager reads each one and confirms it is really them.</span>' +
+      (r.recognition.length ? r.recognition.map(function(x, i){ return '<div class="rank"><i>' + (i + 1) + '</i><span>' + esc(x.who) + '</span><b>' + x.confirmed + ' confirmed' + (x.waiting ? ' · ' + x.waiting + ' waiting' : '') + '</b></div>'; }).join('')
+        : '<div class="row"><span class="muted">No review in these dates names a team member yet.</span></div>') + '</div>' +
+      '<details class="card"><summary>Why is someone missing?</summary><p>Only Google reviews are read so far. A review counts when it names the person by first name; "Roberto" and "Robert" are left out because the restaurant&rsquo;s own name is in almost every review. SevenRooms feedback is not connected yet.</p></details>';
+  }
+  else if(S.tab === 'score'){
+    var sc = r.score;
+    h += '<div class="card"><h2>Monthly score</h2><span class="meta">10 points a month: 9 sales targets and the SOPs knowledge test.</span>' +
+      '<div class="row"><span>Sales targets set</span><b>' + sc.targets_set + ' of 9</b></div>' +
+      '<div class="row"><span>SOPs test passed</span><b>' + sc.sops_passed + ' of ' + sc.sops_required + '</b></div>' +
+      '<span class="st wait">No sales target is set yet, so no one scores on sales this month. Managers set them in Rules, names and payouts.</span></div>' +
+      '<details class="card"><summary>What about average check?</summary><p>Average check needs the number of guests on each waiter&rsquo;s tables. The POS does not record covers reliably, so it is not counted until it does.</p></details>';
+  }
+  h += '<details class="card"><summary>How it is counted</summary><p>Sales come from Simphony, by the name you log in with on the POS, read every morning. A day only counts once it matches Simphony&rsquo;s Net Sales. Amounts are net, before tax. Rewards are provisional until the month ends and a manager approves them. A reward still marked &ldquo;to be agreed&rdquo; shows who leads but pays no one until a manager agrees the rule.</p></details>';
+  h += '<div style="text-align:center"><button class="link" id="out">Not you? Use another Employee ID</button></div></div>';
+  app.innerHTML = h;
+  each('[data-p]', function(b){ b.onclick = function(){ S.period = b.dataset.p; if(S.period !== 'custom'){ S.board = null; board(); loadBoard(); } else board(); }; });
+  each('[data-t]', function(b){ b.onclick = function(){ S.tab = b.dataset.t; board(); }; });
+  on('show', 'onclick', function(){ S.from = document.getElementById('f').value; S.to = document.getElementById('t').value; if(!S.from || !S.to){ S.err = 'Pick both dates.'; return board(); } S.board = null; board(); loadBoard(); });
+  on('mine', 'onclick', function(){ S.view = 'me'; mine(); });
+  on('rules', 'onclick', function(){ S.view = 'mgr'; mgr(); });
+  on('out', 'onclick', function(){ remember(''); S.emp = ''; S.me = null; S.board = null; door(); });
+}
+function totals(r, n){
+  var t = r.totals.slice(0, n);
+  return '<div class="card"><h2>Total sales ' + (r.period === 'month' ? 'this month' : r.period === 'week' ? 'this week' : r.period === 'today' ? 'today' : 'in these dates') + '</h2>' +
+    (t.length ? t.map(function(x){ return '<div class="rank"><i>' + x.rank + '</i><span>' + esc(x.who) + '</span><b>' + aed(x.net) + '</b></div>'; }).join('') : '<div class="row"><span class="muted">No sales read in these dates yet.</span></div>') +
+    (n < r.totals.length ? '<button class="link" data-t2="total">All ' + r.totals.length + ' people</button>' : '') +
+    '<span class="meta">Cashiers are not ranked: the till puts every discount and comp on their line.</span></div>';
+}
+document.addEventListener('click', function(e){ var b = e.target.closest && e.target.closest('[data-t2]'); if(b){ S.tab = b.dataset.t2; board(); window.scrollTo(0, 0); } });
+
+/* ---------- my incentives ---------- */
+function mine(){
+  app.innerHTML = '<div class="wrap narrow"><div class="loading">Loading&hellip;</div></div>';
+  call({ action:'me' }).then(function(r){
+    var h = '<div class="wrap narrow"><div><button class="link" id="back">&lsaquo; Team board</button></div>';
+    if(!r.ok){ app.innerHTML = h + '<div class="msg" role="alert">' + esc(say(r.error)) + '</div></div>'; on('back', 'onclick', backToBoard); return; }
+    var m = monthName(r.month);
+    h += '<div class="hero"><div><div class="k">My incentives · ' + m + '</div><h1>' + esc(r.name) + '</h1><div class="s">' + esc(r.role) + (r.read_up_to ? ' · read up to ' + dd(r.read_up_to) : '') + '</div></div></div>';
+    if(!r.linked){
+      h += '<div class="card"><h2>Your POS name is not linked yet</h2><span class="meta">Your sales are read under the name you log in with on the POS. A manager links that name to your Employee ID once, in Rules, names and payouts. Your numbers appear here as soon as it is done, including the days already read.</span></div>';
+    } else {
+      var last = new Date(new Date().getFullYear(), parseInt(r.month.slice(5, 7), 10), 0).getDate();
+      h += '<div class="tiles"><div class="tile"><span class="l">Rewards so far</span><span class="v">AED ' + aed(r.rewards) + '</span><span class="n" style="color:var(--wait)">Not final until ' + last + ' ' + m.slice(0, 3) + '</span></div>' +
+        '<div class="tile"><span class="l">My sales</span><span class="v">' + aed(r.net) + '</span><span class="n" style="color:var(--ok)">' + (r.rank ? ordinal(r.rank) + ' of ' + r.of + ' on the team' : 'Not ranked') + '</span></div></div>';
+      h += '<div class="card" style="padding:6px 14px;gap:0">' + r.rows.map(function(x){
+        return '<div class="rr"><div><div class="t">' + esc(x.name) + '</div><div class="d">' + esc(x.note) + '</div></div><div class="x">' + esc(x.n) + '</div></div>'; }).join('') + '</div>';
+    }
+    var rv = r.reviews, rn = rv.confirmed + rv.waiting;
+    h += '<div class="card"><span style="font-weight:600">Guests who named you</span><span style="font-size:13px;color:var(--mid)">' +
+      (rn ? rn + ' Google review' + (rn === 1 ? '' : 's') + ' in the last 30 days' + (rv.waiting ? ' · ' + (rv.confirmed ? rv.confirmed + ' confirmed, ' + rv.waiting + ' ' : '') + 'waiting for a manager to confirm' : ' · confirmed') : 'No Google review in the last 30 days names you yet.') + '</span></div>';
+    h += '<div class="card"><span style="font-weight:600">Knowledge test</span><span style="font-size:13px;color:var(--mid)">SOPs test — ' + (r.sops === 'passed' ? 'passed' : r.sops === 'tried' ? 'not passed yet' : 'to do') + ' · 80% gives you 10 points</span>' +
+      (r.sops !== 'passed' && window.parent && window.parent !== window && window.parent.fohLearningOpen ? '<button class="btn line" id="learn">Open Learning</button>' : '') + '</div>';
+    h += '<details class="card"><summary>Why is a number missing?</summary><p>Sales count under the name you log in with on the POS. Yesterday appears the next morning. If a day is missing, Simphony has not been read yet; it fills in by itself.</p></details>';
+    app.innerHTML = h + '</div>';
+    on('back', 'onclick', backToBoard);
+    on('learn', 'onclick', function(){ try{ window.parent.fohLearningOpen(); }catch(e){} });
+  });
+}
+function ordinal(n){ var s = ['th','st','nd','rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
+function backToBoard(){ S.view = 'board'; board(); window.scrollTo(0, 0); }
+
+/* ---------- managers: rules, names and payouts ---------- */
+function mgr(){
+  app.innerHTML = '<div class="wrap"><div class="loading">Loading&hellip;</div></div>';
+  call({ action:'mgr' }).then(function(r){ if(!r.ok){ S.err = say(r.error); S.view = 'board'; return board(); } S.mgr = r; mgrView(); });
+}
+function mgrView(){
+  var r = S.mgr, ed = r.edit, h = '<div class="wrap"><div><button class="link" id="back">&lsaquo; Team board</button></div>';
+  var agree = r.rules.filter(function(x){ return x.active && !x.ready; }).length, cur = r.pays[r.pays.length - 1];
+  var needs = [];
+  if(agree) needs.push(agree + (agree === 1 ? ' rule' : ' rules') + ' to agree');
+  if(r.names.length) needs.push(r.names.length + ' POS ' + (r.names.length === 1 ? 'name' : 'names') + ' to link');
+  if(r.reviews.length) needs.push(r.reviews.length + (r.reviews.length === 1 ? ' review' : ' reviews') + ' to confirm');
+  h += '<div class="hero" style="flex-direction:column;align-items:flex-start;gap:6px"><div class="k">' + esc(r.name) + ' · ' + esc(r.role) + '</div><h1 style="font-size:30px">Rules, names and payouts</h1><div class="s">' +
+    (needs.length ? esc(needs.join(' · ')) : 'Nothing is waiting for you') + '</div></div>';
+  if(!ed) h += '<div class="msg">' + esc(say('read_only')) + '</div>';
+  if(S.err){ h += '<div class="msg" role="alert">' + esc(S.err) + '</div>'; S.err = ''; }
+  if(S.note){ h += '<div class="good" role="status">' + esc(S.note) + '</div>'; S.note = ''; }
+
+  // rules
+  h += '<div class="card"><div class="head" style="flex-wrap:wrap"><h3>Sell &amp; earn rules</h3>' + (ed ? '<button class="btn line sm" id="add">Add a rule</button>' : '') + '</div>';
+  if(S.edit && S.edit.id === '') h += editor(S.edit);
+  h += '<div class="tbl"><div class="tr h"><span>Reward</span><span>POS buttons it counts</span><span>Pays</span><span>Minimum</span><span>Status</span><span></span></div>' +
+    r.rules.map(function(x){
+      var pos = (x.families || []).map(function(f){ return f + ' group'; }).concat(x.items || []);
+      if((x.majors || []).length && x.min_unit_net) pos.push('Any ' + x.majors.join(', ') + ' button at AED ' + aed(x.min_unit_net) + '+ net');
+      var st = !x.active ? '<span class="st" style="color:var(--soft)">Switched off</span>' : x.ready ? '<span class="st ok">Ready</span>' : '<span class="st wait">' + esc(x.open_question || 'To be agreed') + '</span>';
+      var row = '<div class="tr"><span style="font-weight:600">' + esc(x.name) + '</span><span>' + esc(pos.join(' · ') || '—') + '</span><span>' + esc(x.pays_text || (x.pays_aed != null ? 'AED ' + x.pays_aed : '—')) + '</span><span>' +
+        (x.min_qty != null ? esc(x.min_qty + (x.unit ? ' ' + x.unit : '')) : '—') + '</span><span>' + st + '</span><span>' + (ed ? '<button class="link" data-edit="' + esc(x.id) + '">Edit</button>' : '') + '</span></div>';
+      return row + (S.edit && S.edit.id === x.id ? '<div style="min-width:0">' + editor(S.edit) + '</div>' : '');
+    }).join('') + '</div>';
+  h += '<span class="meta">Monthly score: 9 of 10 sales targets — none set yet. Average check needs covers per waiter, which the POS does not record reliably.</span></div>';
+
+  // names
+  h += '<div class="card"><h3>POS names to link</h3><span class="meta">Once per person. ' + r.names.length + ' of ' + (r.names.length + r.links.length) + ' still to link.</span>';
+  h += r.names.length ? r.names.map(function(n){
+    var choose = S.open['n' + n.sim] || !n.guess;
+    return '<div class="nm"><div><div class="muted">POS: <b style="color:var(--ink)">' + esc(n.pos) + '</b></div><div>' + (n.guess ? esc(n.guess.name + ' · ' + n.guess.role) + '?' : 'No match found') + '</div></div>' +
+      (ed ? '<div class="acts">' + (n.guess && !choose ? '<button class="btn sm" data-link="' + n.sim + '" data-emp="' + esc(n.guess.emp) + '">Yes, link</button><button class="btn line sm" data-choose="' + n.sim + '">Choose a person</button>'
+        : '<select id="sel' + n.sim + '" aria-label="Person for ' + esc(n.pos) + '"><option value="">Choose a person</option>' + r.staff.map(function(s){ return '<option value="' + esc(s.emp) + '">' + esc(s.name + ' · ' + s.role) + '</option>'; }).join('') + '</select><button class="btn sm" data-linksel="' + n.sim + '">Link</button>') + '</div>' : '') + '</div>';
+  }).join('') : '<div class="row"><span class="muted">Every POS name is linked.</span></div>';
+  h += '<details style="margin-top:4px"><summary class="muted" style="cursor:pointer;min-height:32px">Already linked (' + r.links.length + ')</summary>' + r.links.map(function(l){
+    return '<div class="nm"><div><b>' + esc(l.pos) + '</b> → ' + esc(l.name || l.emp) + '<div class="muted">' + esc(l.by || '') + '</div></div>' + (ed ? '<button class="link" data-unlink="' + l.sim + '">Unlink</button>' : '') + '</div>'; }).join('') + '</details></div>';
+
+  // reviews
+  var by = {}; r.reviews.forEach(function(v){ (by[v.emp] = by[v.emp] || { name:v.name, list:[] }).list.push(v); });
+  var people = Object.keys(by).sort(function(a, b){ return by[b].list.length - by[a].list.length; });
+  h += '<div class="card"><h3>Guest reviews to confirm</h3><span class="meta">Google, 4 or 5 stars, naming a team member</span>' +
+    (people.length ? people.map(function(e){
+      var p = by[e], open = S.open['r' + e];
+      return '<div class="nm"><span><b>' + esc(p.name.split(' ')[0]) + '</b> · ' + p.list.length + (p.list.length === 1 ? ' review' : ' reviews') + '</span>' +
+        '<button class="btn line sm" data-rv="' + esc(e) + '">' + (open ? 'Close' : 'Read and confirm') + '</button></div>' +
+        (open ? p.list.map(function(v){
+          var first = p.name.split(' ')[0], txt = esc(v.text).replace(new RegExp('\\b(' + first.replace(/[^A-Za-z]/g, '') + ')\\b', 'gi'), '<mark>$1</mark>');
+          return '<div class="rv"><span class="muted">' + esc(v.author || 'A guest') + ' · ' + v.rating + ' stars · ' + when(v.at) + '</span><q>' + txt + '</q>' +
+            (ed ? '<div class="nm" style="border:0;padding:0"><span></span><div class="acts"><button class="btn sm" data-ok="1" data-key="' + esc(v.review_key) + '" data-e="' + esc(e) + '">Yes, it is ' + esc(first) + '</button><button class="btn line sm" data-ok="0" data-key="' + esc(v.review_key) + '" data-e="' + esc(e) + '">Not them</button></div></div>' : '') + '</div>';
+        }).join('') : '');
+    }).join('') : '<div class="row"><span class="muted">No review is waiting.</span></div>') + (r.decided ? '<span class="meta">' + r.decided + ' already decided in the last 60 days.</span>' : '') + '</div>';
+
+  // payouts
+  r.pays.slice().reverse().forEach(function(p){
+    var m = monthName(p.month), done = p.approved.length;
+    h += '<div class="card" style="flex-direction:row;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between"><div style="display:flex;flex-direction:column;gap:4px"><h3>' + m + ' payouts</h3>' +
+      '<span style="font-size:14px;color:var(--mid)">' + (done ? 'Approved: AED ' + aed(p.approved.reduce(function(a, x){ return a + Number(x.amount); }, 0)) + ' to ' + new Set(p.approved.map(function(x){ return x.emp_id; })).size + ' · by ' + esc(p.approved[0].approved_by) + ', ' + when(p.approved[0].approved_at)
+        : (p.closed ? 'To pay' : 'Provisional so far') + ': AED ' + aed(p.total) + ' to ' + p.people + (p.people === 1 ? ' person' : ' people')) + '</span>' +
+      (p.lines.length ? '<span class="muted">' + p.lines.map(function(l){ return esc(l.who + ' · ' + l.rule_name + ' · AED ' + aed(l.amount)); }).join('<br>') + '</span>' : '') + '</div>' +
+      '<div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end">';
+    if(done) h += '<span class="st ok">Approved</span>';
+    else if(!p.closed) h += '<button class="btn" disabled>Approve ' + m + ' payouts</button><span class="meta">Opens ' + dshort(p.opens) + ', once the month is read in full</span>';
+    else if(p.unlinked) h += '<button class="btn" disabled>Approve ' + m + ' payouts</button><span class="meta">Link ' + p.unlinked + ' POS ' + (p.unlinked === 1 ? 'name' : 'names') + ' first</span>';
+    else if(!ed) h += '<button class="btn" disabled>Approve ' + m + ' payouts</button><span class="meta">Managers approve from their app login</span>';
+    else if(S.open['ap' + p.month]) h += '<button class="btn" data-approve="' + p.month + '">Yes, approve AED ' + aed(p.total) + '</button><button class="link" data-apx="' + p.month + '">Not now</button>';
+    else h += '<button class="btn" data-ask="' + p.month + '">Approve ' + m + ' payouts</button>';
+    h += '</div></div>';
+  });
+  app.innerHTML = h + '</div>';
+  wireMgr();
+}
+function wireMgr(){
+  var r = S.mgr;
+  on('back', 'onclick', function(){ S.edit = null; backToBoard(); loadBoard(); });
+  on('add', 'onclick', function(){ S.edit = { id:'', name:'', kind:'month', pays_aed:'', pays_text:'', min_qty:'', unit:'', families:[], items:[], majors:[], min_unit_net:'', ready:false, open_question:'', active:true, sort:100 }; mgrView(); });
+  each('[data-edit]', function(b){ b.onclick = function(){ var x = r.rules.filter(function(q){ return q.id === b.dataset.edit; })[0]; S.edit = JSON.parse(JSON.stringify(x)); mgrView(); }; });
+  each('[data-choose]', function(b){ b.onclick = function(){ S.open['n' + b.dataset.choose] = 1; mgrView(); }; });
+  each('[data-link]', function(b){ b.onclick = function(){ act({ action:'link', sim:b.dataset.link, emp_id:b.dataset.emp }, 'Linked.'); }; });
+  each('[data-linksel]', function(b){ b.onclick = function(){ var v = document.getElementById('sel' + b.dataset.linksel).value; if(!v){ S.err = 'Choose a person first.'; return mgrView(); } act({ action:'link', sim:b.dataset.linksel, emp_id:v }, 'Linked.'); }; });
+  each('[data-unlink]', function(b){ b.onclick = function(){ act({ action:'link', sim:b.dataset.unlink, emp_id:'' }, 'Unlinked. The name is back in the list to link.'); }; });
+  each('[data-rv]', function(b){ b.onclick = function(){ var k = 'r' + b.dataset.rv; S.open[k] = !S.open[k]; mgrView(); }; });
+  each('[data-key]', function(b){ b.onclick = function(){ act({ action:'review', review_key:b.dataset.key, emp_id:b.dataset.e, ok:b.dataset.ok === '1' }, b.dataset.ok === '1' ? 'Confirmed.' : 'Marked as not them.'); }; });
+  each('[data-ask]', function(b){ b.onclick = function(){ S.open['ap' + b.dataset.ask] = 1; mgrView(); }; });
+  each('[data-apx]', function(b){ b.onclick = function(){ S.open['ap' + b.dataset.apx] = 0; mgrView(); }; });
+  each('[data-approve]', function(b){ b.onclick = function(){ act({ action:'approve', month:b.dataset.approve }, 'Approved.'); }; });
+  wireEditor();
+}
+function act(body, ok){
+  each('button', function(b){ b.disabled = true; });
+  call(body).then(function(x){
+    if(!x.ok){ S.err = say(x.error); each('button', function(b){ b.disabled = false; }); return mgrView(); }
+    S.note = ok; S.edit = null; mgr();
+  });
+}
+
+/* the rule editor, inline under its row */
+function editor(e){
+  var fams = S.mgr.families, q = (S.edit.q || '').toLowerCase();
+  var items = []; fams.forEach(function(f){ f.items.forEach(function(i){ if(!q || i.toLowerCase().indexOf(q) >= 0 || f.family.toLowerCase().indexOf(q) >= 0) items.push(i); }); });
+  items = items.filter(function(v, i, a){ return a.indexOf(v) === i; }).sort();
+  return '<div class="card ed" style="margin:10px 0;border-color:var(--vino)">' +
+    '<div class="two"><label>Reward name<input type="text" id="e-name" value="' + esc(e.name) + '" maxlength="60"></label>' +
+    '<label>How it pays<select id="e-kind"><option value="month"' + (e.kind === 'month' ? ' selected' : '') + '>The month&rsquo;s leader</option><option value="each"' + (e.kind === 'each' ? ' selected' : '') + '>For each one sold</option></select></label></div>' +
+    '<div class="two"><label>Pays (AED)<input type="number" min="0" step="1" id="e-pay" value="' + esc(e.pays_aed == null ? '' : e.pays_aed) + '"></label>' +
+    '<label>Shown as<input type="text" id="e-paytext" value="' + esc(e.pays_text || '') + '" placeholder="AED 100 · month"></label>' +
+    '<label>Minimum<input type="number" min="0" step="1" id="e-min" value="' + esc(e.min_qty == null ? '' : e.min_qty) + '"></label>' +
+    '<label>Counted in<select id="e-unit"><option value=""' + (e.unit !== 'g' ? ' selected' : '') + '>Items</option><option value="g"' + (e.unit === 'g' ? ' selected' : '') + '>Grams (1 button = 1 g)</option></select></label></div>' +
+    '<label>Whole POS groups</label><div class="picks">' + fams.map(function(f){ return '<button type="button" class="pick" data-fam="' + esc(f.family) + '" aria-pressed="' + (e.families.indexOf(f.family) >= 0) + '">' + esc(f.family) + '</button>'; }).join('') + '</div>' +
+    '<label>Single POS buttons<input type="text" id="e-q" value="' + esc(S.edit.q || '') + '" placeholder="Search a button, e.g. truffle"></label>' +
+    (e.items.length ? '<div class="picks" style="max-height:none">' + e.items.map(function(i){ return '<button type="button" class="pick" data-item="' + esc(i) + '" aria-pressed="true">' + esc(i) + ' ×</button>'; }).join('') + '</div>' : '') +
+    '<div class="picks">' + items.filter(function(i){ return e.items.indexOf(i) < 0; }).slice(0, 80).map(function(i){ return '<button type="button" class="pick" data-item="' + esc(i) + '" aria-pressed="false">' + esc(i) + '</button>'; }).join('') + '</div>' +
+    '<details' + ((e.majors || []).length ? ' open' : '') + '><summary class="muted" style="cursor:pointer;min-height:32px">Count by price instead (premium bottles)</summary><div class="two" style="margin-top:8px">' +
+    '<label>Major group<select id="e-major"><option value="">—</option>' + S.mgr.majors.map(function(m){ return '<option' + ((e.majors || [])[0] === m ? ' selected' : '') + '>' + esc(m) + '</option>'; }).join('') + '</select></label>' +
+    '<label>A button at AED (net) or more<input type="number" min="0" step="1" id="e-unitnet" value="' + esc(e.min_unit_net == null ? '' : e.min_unit_net) + '"></label></div></details>' +
+    '<label>What is still to agree<textarea id="e-q2" maxlength="200">' + esc(e.open_question || '') + '</textarea></label>' +
+    '<label class="chk"><input type="checkbox" id="e-ready"' + (e.ready ? ' checked' : '') + '> Agreed: start paying it</label>' +
+    '<label class="chk"><input type="checkbox" id="e-active"' + (e.active !== false ? ' checked' : '') + '> Show it on the board</label>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="e-save">Save the rule</button><button class="btn line" id="e-cancel">Cancel</button></div></div>';
+}
+function grab(){
+  var e = S.edit; if(!e) return; var v = function(id){ var x = document.getElementById(id); return x ? x.value : ''; };
+  e.name = v('e-name'); e.kind = v('e-kind'); e.pays_aed = v('e-pay'); e.pays_text = v('e-paytext'); e.min_qty = v('e-min'); e.unit = v('e-unit');
+  var mj = v('e-major'); e.majors = mj ? [mj] : []; e.min_unit_net = v('e-unitnet'); e.open_question = v('e-q2');
+  var r = document.getElementById('e-ready'), a = document.getElementById('e-active'); if(r) e.ready = r.checked; if(a) e.active = a.checked;
+}
+function wireEditor(){
+  if(!S.edit) return;
+  each('[data-fam]', function(b){ b.onclick = function(){ grab(); var f = b.dataset.fam, l = S.edit.families, i = l.indexOf(f); if(i >= 0) l.splice(i, 1); else l.push(f); mgrView(); }; });
+  each('[data-item]', function(b){ b.onclick = function(){ grab(); var f = b.dataset.item, l = S.edit.items, i = l.indexOf(f); if(i >= 0) l.splice(i, 1); else l.push(f); mgrView(); }; });
+  var q = document.getElementById('e-q'), t = null;
+  if(q) q.oninput = function(){ clearTimeout(t); t = setTimeout(function(){ grab(); S.edit.q = q.value; mgrView(); var n = document.getElementById('e-q'); if(n){ n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); };
+  on('e-cancel', 'onclick', function(){ S.edit = null; mgrView(); });
+  on('e-save', 'onclick', function(){ grab(); var e = S.edit; act({ action:'rule_save', rule:{ id:e.id, name:e.name, kind:e.kind, pays_aed:e.pays_aed, pays_text:e.pays_text, min_qty:e.min_qty, unit:e.unit,
+    families:e.families, items:e.items, majors:e.majors, min_unit_net:e.min_unit_net, ready:e.ready, open_question:e.open_question, active:e.active, sort:e.sort } }, 'Rule saved. The board uses it from now.'); });
+}
+
+boot();
+</script>
+</body></html>
