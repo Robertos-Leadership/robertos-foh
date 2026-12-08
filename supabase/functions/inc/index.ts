@@ -84,16 +84,21 @@ async function readState(db: DB) {
 const people = async (db: DB) => {
   const e = await all(() => db.from("inc_sim_emp").select("sim_emp_id,sim_name,emp_id,not_ranked,linked_by"));
   const s = await all(() => db.from("foh_staff").select("name,emp_id,role,active"));
+  // managers and supervisors are not in the programme (Alessandro, 8 Dec 2026); the Employee IDs in
+  // inc_sim_cfg "ranked_anyway" stay in (Rida). A till name only drops out once it is linked to its person.
+  const keep = new Set((await cfg(db, "ranked_anyway")).split(",").map((x) => x.trim().replace(/^0+/, "")).filter(Boolean));
   const byEmp = new Map<string, Row>(); for (const x of s) if (x.emp_id) byEmp.set(String(x.emp_id).trim(), x);
   const map = new Map<string, Row>();
   for (const x of e) {
     const st = x.emp_id ? byEmp.get(String(x.emp_id).trim()) : null;
-    const notRanked = !!x.not_ranked || /cashier/i.test(String(st?.role ?? ""));
+    const role = String(st?.role ?? ""), kept = !!st && keep.has(String(st.emp_id).trim().replace(/^0+/, ""));
+    const notRanked = !!x.not_ranked || /cashier/i.test(role) || (/manager|supervisor/i.test(role) && !kept);
     map.set(String(x.sim_emp_id), { ...x, name: clean(x.sim_name), staff: st || null, notRanked });
   }
   return { map, staff: s };
 };
-const clean = (s: unknown) => String(s ?? "").replace(/[⁠​‌‍﻿]/g, "").trim();
+const INVISIBLE = new RegExp("[" + String.fromCharCode(0x2060, 0x200B, 0x200C, 0x200D, 0xFEFF) + "]", "g");
+const clean = (s: unknown) => String(s ?? "").replace(INVISIBLE, "").trim();
 
 const RULE_COLS = "id,name,kind,pays_aed,pays_text,min_qty,unit,families,items,majors,min_unit_net,ready,open_question,sort,active,updated_by,updated_at";
 async function rules(db: DB, activeOnly = true) {
@@ -101,6 +106,9 @@ async function rules(db: DB, activeOnly = true) {
   if (activeOnly) q = q.eq("active", true);
   const r = await q; return (r.data || []) as Row[];
 }
+// how much one line adds to a rule: items, or grams when the rule counts grams
+function grams(item: string): number { const m = String(item).match(/(\d+(?:\.\d+)?)\s*g?\s*$/i); return m ? Number(m[1]) : 1; }
+function amount(rule: Row, it: Row): number { const q = Number(it.qty) || 0; return rule.unit === "g" ? q * grams(it.item) : q; }
 function counts(rule: Row, it: Row): boolean {
   const fam = rule.families || [], items = rule.items || [], majors = rule.majors || [];
   if (fam.includes(it.family) || items.includes(it.item)) return true;
@@ -118,11 +126,13 @@ async function tally(db: DB, from: string, to: string) {
   for (const it of items) {
     const k = String(it.sim_emp_id); let p = per.get(k); if (!p) { p = { net: 0, r: {} }; per.set(k, p); }
     p.net += Number(it.net) || 0;
-    for (const rule of rs) if (counts(rule, it)) p.r[rule.id] = (p.r[rule.id] || 0) + (Number(it.qty) || 0);
+    for (const rule of rs) if (counts(rule, it)) p.r[rule.id] = (p.r[rule.id] || 0) + amount(rule, it);
   }
   return { rs, per };
 }
 function ruleLine(r: Row): string {
+  if (r.kind === "reach") return "Everyone who reaches " + r.min_qty + (r.unit ? " " + r.unit : "") + " in the month" + ((r.families || []).length ? " · " + r.families.join(", ") : "");
+  if (r.kind === "each" && !r.min_unit_net && (r.families || []).length) return "Per one sold · " + r.families.join(", ");
   if (r.kind === "each") return r.min_unit_net ? "Per bottle at AED " + Number(r.min_unit_net).toLocaleString("en-US") + " or more" : "Per " + (r.unit === "g" ? "gram" : "item") + " sold";
   if (r.min_qty) return (r.unit === "g" ? "Most grams" : "Most sold") + " · at least " + r.min_qty + (r.unit ? " " + r.unit : "");
   const f = (r.families || []) as string[], n = (r.items || []).length;
@@ -132,6 +142,7 @@ function ruleLine(r: Row): string {
 function earned(r: Row, rows: { sim: string; n: number }[]): Map<string, number> {
   const pay = new Map<string, number>(); if (!r.ready || r.pays_aed == null) return pay;
   if (r.kind === "each") { for (const x of rows) if (x.n > 0) pay.set(x.sim, Number(r.pays_aed) * x.n); return pay; }
+  if (r.kind === "reach") { for (const x of rows) if (r.min_qty != null && x.n >= Number(r.min_qty)) pay.set(x.sim, Number(r.pays_aed)); return pay; }
   const top = rows[0]; if (!top || top.n <= 0) return pay;
   if (rows[1] && rows[1].n === top.n) return pay;                 // a tie pays nobody until a manager decides
   if (r.min_qty != null && top.n < Number(r.min_qty)) return pay;
@@ -142,11 +153,19 @@ function ranked(rule: Row, per: Map<string, Row>, map: Map<string, Row>) {
   for (const [sim, p] of per) { const n = p.r[rule.id] || 0; const who = map.get(sim); if (n > 0 && who && !who.notRanked) rows.push({ sim, n }); }
   rows.sort((a, b) => b.n - a.n); return rows;
 }
-function statusOf(r: Row, rows: { sim: string; n: number }[], map: Map<string, Row>): { text: string; kind: string } {
+// whole: the range is the month so far. A week or a day only shows who leads; the reward goes by the whole month.
+function statusOf(r: Row, rows: { sim: string; n: number }[], map: Map<string, Row>, whole = true): { text: string; kind: string } {
   if (!r.ready) return { text: r.open_question ? (String(r.open_question).match(/^[^:;?]*\??/) || [""])[0].trim() || "To be agreed" : "To be agreed", kind: "agree" };
   const top = rows[0], nm = (s: string) => first(map.get(s)?.name);
   if (!top) return { text: "Nothing sold yet", kind: "wait" };
-  if (r.kind === "each") return { text: rows.length + (rows.length === 1 ? " person earns" : " people earn") + " so far", kind: "ok" };
+  if (r.kind === "each") return { text: rows.length + (rows.length === 1 ? " person earns" : " people earn") + (whole ? " so far" : " in these dates"), kind: "ok" };
+  if (r.kind === "reach") {
+    const got = rows.filter((x) => r.min_qty != null && x.n >= Number(r.min_qty)).length;
+    if (!whole) return { text: "Counted over the whole month", kind: "wait" };
+    if (got) return { text: got + (got === 1 ? " person has" : " people have") + " reached " + r.min_qty + (r.unit ? " " + r.unit : ""), kind: "ok" };
+    return { text: nm(top.sim) + " is closest · " + fmtN(Number(r.min_qty) - top.n, r.unit) + " to go", kind: "wait" };
+  }
+  if (!whole) return { text: nm(top.sim) + " leads these dates · the reward goes by the whole month", kind: "wait" };
   if (rows[1] && rows[1].n === top.n) return { text: "Tie at the top: " + nm(top.sim) + " and " + nm(rows[1].sim), kind: "wait" };
   if (r.min_qty != null && top.n < Number(r.min_qty)) {
     const gap = r2(Number(r.min_qty) - top.n);
@@ -218,7 +237,7 @@ Deno.serve(async (req) => {
       const span = daysBetween(g.from, g.to), read = span.filter((d) => st.ok.has(d));
       const { rs, per } = await tally(db, g.from, g.to);
       const cards = rs.map((r) => {
-        const rows = ranked(r, per, map), s = statusOf(r, rows, map);
+        const rows = ranked(r, per, map), s = statusOf(r, rows, map, g.period === "month");
         return { id: r.id, name: r.name, reward: r.pays_text || (r.pays_aed != null ? "AED " + r.pays_aed : "To be agreed"), rule: ruleLine(r), ready: !!r.ready,
           top: rows.slice(0, 3).map((x) => ({ who: map.get(x.sim)?.name, n: fmtN(x.n, r.unit) })), status: s.text, kind: s.kind };
       });
@@ -256,7 +275,8 @@ Deno.serve(async (req) => {
         const need = r.min_qty != null ? r.min_qty + (r.unit ? " " + r.unit : "") + " needed" : "";
         let note = "";
         if (r.kind === "each") note = (r.pays_text || "") + (money ? " · AED " + money + " so far" : "");
-        else if (pos === 1) note = "Leading" + (r.min_qty != null && n >= Number(r.min_qty) ? (r.ready ? " · " + r.pays_text : "") : need ? " · " + need : "");
+        else if (r.kind === "reach") note = money ? "Reached · " + r.pays_text : r.min_qty != null ? fmtN(Math.max(0, Number(r.min_qty) - n), r.unit) + " to go · " + r.pays_text : ruleLine(r);
+        else if (pos === 1) note = "Leading" + (r.min_qty == null || n >= Number(r.min_qty) ? (r.ready && r.pays_text ? " · " + r.pays_text : "") : " · " + need);
         else if (pos > 1 && lead) note = ordinal(pos) + " · " + map.get(lead.sim)?.name + " has " + fmtN(lead.n, r.unit);
         else note = need || ruleLine(r);
         if (!r.ready) note = (note ? note + " · " : "") + "rule to be agreed";
@@ -331,11 +351,12 @@ Deno.serve(async (req) => {
       const num = (v: unknown) => v === null || v === undefined || v === "" ? null : (isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : NaN);
       const pays = num(x.pays_aed), min = num(x.min_qty), unitNet = num(x.min_unit_net);
       if ([pays, min, unitNet].some((v) => Number.isNaN(v))) return json({ ok: false, error: "bad_number" });
-      const row = { id, name, kind: x.kind === "each" ? "each" : "month", pays_aed: pays, pays_text: String(x.pays_text ?? "").trim().slice(0, 60) || (pays != null ? "AED " + pays + (x.kind === "each" ? " each" : " · month") : null),
+      const row = { id, name, kind: x.kind === "each" || x.kind === "reach" ? x.kind : "month", pays_aed: pays, pays_text: String(x.pays_text ?? "").trim().slice(0, 60) || (pays != null ? "AED " + pays + (x.kind === "each" ? " each" : " · month") : null),
         min_qty: min, unit: x.unit === "g" ? "g" : "", families: arr(x.families), items: arr(x.items), majors: arr(x.majors), min_unit_net: unitNet,
         ready: !!x.ready, open_question: String(x.open_question ?? "").trim().slice(0, 200) || null, sort: Number.isFinite(Number(x.sort)) ? Number(x.sort) : 100,
         active: x.active !== false, updated_by: me.name, updated_at: new Date().toISOString() };
       if (row.ready && row.pays_aed == null) return json({ ok: false, error: "ready_needs_pay" });
+      if (row.kind === "reach" && row.min_qty == null) return json({ ok: false, error: "reach_needs_min" });
       if (row.ready && !row.families.length && !row.items.length && !(row.majors.length && row.min_unit_net)) return json({ ok: false, error: "ready_needs_buttons" });
       const r = await db.from("inc_rules").upsert(row);
       if (r.error) throw new Error(r.error.message);

@@ -197,7 +197,7 @@ function board(){
     h += '<div class="card"><h2>Monthly score</h2><span class="meta">10 points a month: 9 sales targets and the SOPs knowledge test.</span>' +
       '<div class="row"><span>Sales targets set</span><b>' + sc.targets_set + ' of 9</b></div>' +
       '<div class="row"><span>SOPs test passed</span><b>' + sc.sops_passed + ' of ' + sc.sops_required + '</b></div>' +
-      '<span class="st wait">No sales target is set yet, so no one scores on sales this month. Managers set them in Rules, names and payouts.</span></div>' +
+      '<span class="st wait">The 9 sales targets are not in the app yet, so no one scores on sales this month. Alessandro has sent them and they are being added.</span></div>' +
       '<details class="card"><summary>What about average check?</summary><p>Average check needs the number of guests on each waiter&rsquo;s tables. The POS does not record covers reliably, so it is not counted until it does.</p></details>';
   }
   h += '<details class="card"><summary>How it is counted</summary><p>Sales come from Simphony, by the name you log in with on the POS, read every morning. A day only counts once it matches Simphony&rsquo;s Net Sales. Amounts are net, before tax. Rewards are provisional until the month ends and a manager approves them. A reward still marked &ldquo;to be agreed&rdquo; shows who leads but pays no one until a manager agrees the rule.</p></details>';
@@ -280,7 +280,7 @@ function mgrView(){
         (x.min_qty != null ? esc(x.min_qty + (x.unit ? ' ' + x.unit : '')) : '—') + '</span><span>' + st + '</span><span>' + (ed ? '<button class="link" data-edit="' + esc(x.id) + '">Edit</button>' : '') + '</span></div>';
       return row + (S.edit && S.edit.id === x.id ? '<div style="min-width:0">' + editor(S.edit) + '</div>' : '');
     }).join('') + '</div>';
-  h += '<span class="meta">Monthly score: 9 of 10 sales targets — none set yet. Average check needs covers per waiter, which the POS does not record reliably.</span></div>';
+  h += '<span class="meta">Monthly score: 9 of 10 sales targets — Alessandro has sent them; they are being added to the app, not set here. Average check needs covers per waiter, which the POS does not record reliably.</span></div>';
 
   // names
   h += '<div class="card"><h3>POS names to link</h3><span class="meta">Once per person. ' + r.names.length + ' of ' + (r.names.length + r.links.length) + ' still to link.</span>';
@@ -358,11 +358,11 @@ function editor(e){
   items = items.filter(function(v, i, a){ return a.indexOf(v) === i; }).sort();
   return '<div class="card ed" style="margin:10px 0;border-color:var(--vino)">' +
     '<div class="two"><label>Reward name<input type="text" id="e-name" value="' + esc(e.name) + '" maxlength="60"></label>' +
-    '<label>How it pays<select id="e-kind"><option value="month"' + (e.kind === 'month' ? ' selected' : '') + '>The month&rsquo;s leader</option><option value="each"' + (e.kind === 'each' ? ' selected' : '') + '>For each one sold</option></select></label></div>' +
+    '<label>How it pays<select id="e-kind"><option value="month"' + (e.kind === 'month' ? ' selected' : '') + '>The month&rsquo;s leader</option><option value="each"' + (e.kind === 'each' ? ' selected' : '') + '>For each one sold</option><option value="reach"' + (e.kind === 'reach' ? ' selected' : '') + '>Everyone who reaches the minimum</option></select></label></div>' +
     '<div class="two"><label>Pays (AED)<input type="number" min="0" step="1" id="e-pay" value="' + esc(e.pays_aed == null ? '' : e.pays_aed) + '"></label>' +
     '<label>Shown as<input type="text" id="e-paytext" value="' + esc(e.pays_text || '') + '" placeholder="AED 100 · month"></label>' +
     '<label>Minimum<input type="number" min="0" step="1" id="e-min" value="' + esc(e.min_qty == null ? '' : e.min_qty) + '"></label>' +
-    '<label>Counted in<select id="e-unit"><option value=""' + (e.unit !== 'g' ? ' selected' : '') + '>Items</option><option value="g"' + (e.unit === 'g' ? ' selected' : '') + '>Grams (1 button = 1 g)</option></select></label></div>' +
+    '<label>Counted in<select id="e-unit"><option value=""' + (e.unit !== 'g' ? ' selected' : '') + '>Items</option><option value="g"' + (e.unit === 'g' ? ' selected' : '') + '>Grams (the number in the button name: Caviar Beluga 30 = 30 g)</option></select></label></div>' +
     '<label>Whole POS groups</label><div class="picks">' + fams.map(function(f){ return '<button type="button" class="pick" data-fam="' + esc(f.family) + '" aria-pressed="' + (e.families.indexOf(f.family) >= 0) + '">' + esc(f.family) + '</button>'; }).join('') + '</div>' +
     '<label>Single POS buttons<input type="text" id="e-q" value="' + esc(S.edit.q || '') + '" placeholder="Search a button, e.g. truffle"></label>' +
     (e.items.length ? '<div class="picks" style="max-height:none">' + e.items.map(function(i){ return '<button type="button" class="pick" data-item="' + esc(i) + '" aria-pressed="true">' + esc(i) + ' ×</button>'; }).join('') + '</div>' : '') +
