@@ -101,7 +101,7 @@ const people = async (db: DB) => {
 const INVISIBLE = new RegExp("[" + String.fromCharCode(0x2060, 0x200B, 0x200C, 0x200D, 0xFEFF) + "]", "g");
 const clean = (s: unknown) => String(s ?? "").replace(INVISIBLE, "").trim();
 
-const RULE_COLS = "id,name,kind,pays_aed,pays_text,min_qty,unit,families,items,majors,min_unit_net,ready,open_question,sort,active,updated_by,updated_at";
+const RULE_COLS = "id,name,kind,pays_aed,pays_text,min_qty,unit,families,items,majors,min_unit_net,ready,open_question,sort,active,replaces,updated_by,updated_at";
 async function rules(db: DB, activeOnly = true) {
   let q = db.from("inc_rules").select(RULE_COLS).order("sort").order("name");
   if (activeOnly) q = q.eq("active", true);
@@ -177,17 +177,25 @@ function earned(r: Row, rows: { sim: string; n: number }[]): Map<string, number>
   if (r.min_qty != null && top.n < Number(r.min_qty)) return pay;
   pay.set(top.sim, Number(r.pays_aed)); return pay;
 }
+// every rule's pay for a range; a rule with "replaces" takes the place of that rule for the people who earn it
+// (Alessandro, 8 Dec 2026: 100 g of caviar in the month pays AED 100 instead of AED 50 per tin)
+function payAll(rs: Row[], per: Map<string, Row>, map: Map<string, Row>): Map<string, Map<string, number>> {
+  const out = new Map<string, Map<string, number>>();
+  for (const r of rs) out.set(r.id, earned(r, ranked(r, per, map)));
+  for (const r of rs) if (r.replaces && out.has(r.replaces)) { const gone = out.get(r.replaces)!; for (const s of out.get(r.id)!.keys()) gone.delete(s); }
+  return out;
+}
 function ranked(rule: Row, per: Map<string, Row>, map: Map<string, Row>) {
   const rows: { sim: string; n: number }[] = [];
   for (const [sim, p] of per) { const n = p.r[rule.id] || 0; const who = map.get(sim); if (n > 0 && who && !who.notRanked) rows.push({ sim, n }); }
   rows.sort((a, b) => b.n - a.n); return rows;
 }
 // whole: the range is the month so far. A week or a day only shows who leads; the reward goes by the whole month.
-function statusOf(r: Row, rows: { sim: string; n: number }[], map: Map<string, Row>, whole = true): { text: string; kind: string } {
+function statusOf(r: Row, rows: { sim: string; n: number }[], map: Map<string, Row>, whole = true, paidCount?: number): { text: string; kind: string } {
   if (!r.ready) return { text: r.open_question ? (String(r.open_question).match(/^[^:;?]*\??/) || [""])[0].trim() || "To be agreed" : "To be agreed", kind: "agree" };
   const top = rows[0], nm = (s: string) => first(map.get(s)?.name);
   if (!top) return { text: "Nothing sold yet", kind: "wait" };
-  if (r.kind === "each") return { text: rows.length + (rows.length === 1 ? " person earns" : " people earn") + (whole ? " so far" : " in these dates"), kind: "ok" };
+  if (r.kind === "each") { const k = paidCount ?? rows.length; return { text: k + (k === 1 ? " person earns" : " people earn") + (whole ? " so far" : " in these dates"), kind: "ok" }; }
   if (r.kind === "reach") {
     const got = rows.filter((x) => r.min_qty != null && x.n >= Number(r.min_qty)).length;
     if (!whole) return { text: "Counted over the whole month", kind: "wait" };
@@ -279,8 +287,9 @@ Deno.serve(async (req) => {
       const g = range(b, st.upTo, st.start);
       const span = daysBetween(g.from, g.to), read = span.filter((d) => st.ok.has(d));
       const { rs, per } = await tally(db, g.from, g.to);
+      const paid = payAll(rs, per, map);
       const cards = rs.map((r) => {
-        const rows = ranked(r, per, map), s = statusOf(r, rows, map, g.period === "month");
+        const rows = ranked(r, per, map), s = statusOf(r, rows, map, g.period === "month", paid.get(r.id)?.size);
         return { id: r.id, name: r.name, reward: r.pays_text || (r.pays_aed != null ? "AED " + r.pays_aed : "To be agreed"), rule: ruleLine(r), ready: !!r.ready,
           top: rows.slice(0, 3).map((x) => ({ who: map.get(x.sim)?.name, n: fmtN(x.n, r.unit) })), status: s.text, kind: s.kind };
       });
@@ -309,15 +318,16 @@ Deno.serve(async (req) => {
       const ids = new Set(mine.map((x) => String(x.sim_emp_id)));
       let myNet = 0; for (const s of ids) myNet += per.get(s)?.net || 0;
       const myRank = totals.findIndex((t) => ids.has(t.s)) + 1;
-      let rewards = 0;
+      let rewards = 0; const paid = payAll(rs, per, map);
       const rows = rs.map((r) => {
-        const rr = ranked(r, per, map), pay = earned(r, rr);
+        const rr = ranked(r, per, map), pay = paid.get(r.id)!;
         let n = 0; for (const s of ids) n += per.get(s)?.r[r.id] || 0;
         let money = 0; for (const s of ids) money += pay.get(s) || 0; rewards += money;
         const pos = rr.findIndex((x) => ids.has(x.sim)) + 1, lead = rr[0];
         const need = r.min_qty != null ? r.min_qty + (r.unit ? " " + r.unit : "") + " needed" : "";
         let note = "";
-        if (r.kind === "each") note = (r.pays_text || "") + (money ? " · AED " + money + " so far" : "");
+        const by = rs.find((q) => q.replaces === r.id && [...ids].some((s) => paid.get(q.id)?.has(s)));
+        if (r.kind === "each") note = by ? "Paid as " + by.name + " instead · " + by.pays_text : (r.pays_text || "") + (money ? " · AED " + money + " so far" : "");
         else if (r.kind === "reach") note = money ? "Reached · " + r.pays_text : r.min_qty != null ? fmtN(Math.max(0, Number(r.min_qty) - n), r.unit) + " to go · " + r.pays_text : ruleLine(r);
         else if (pos === 1) note = "Leading" + (r.min_qty == null || n >= Number(r.min_qty) ? (r.ready && r.pays_text ? " · " + r.pays_text : "") : " · " + need);
         else if (pos > 1 && lead) note = ordinal(pos) + " · " + map.get(lead.sim)?.name + " has " + fmtN(lead.n, r.unit);
@@ -360,8 +370,8 @@ Deno.serve(async (req) => {
       for (const m of months) {
         const from = (m + "-01") < st.start ? st.start : m + "-01", end = monthEnd(m), to = end < dubaiDay() ? end : dubaiDay();
         const { rs: ar, per } = await tally(db, from, to);
-        const lines: Row[] = [];
-        for (const r of ar) { const rr = ranked(r, per, map); for (const [s, amt] of earned(r, rr)) lines.push({ rule: r.id, rule_name: r.name, sim: s, who: map.get(s)?.name, emp: map.get(s)?.emp_id ?? null, qty: rr.find((x) => x.sim === s)?.n ?? 0, amount: amt }); }
+        const lines: Row[] = [], paid = payAll(ar, per, map);
+        for (const r of ar) { const rr = ranked(r, per, map); for (const [s, amt] of paid.get(r.id)!) lines.push({ rule: r.id, rule_name: r.name, sim: s, who: map.get(s)?.name, emp: map.get(s)?.emp_id ?? null, qty: rr.find((x) => x.sim === s)?.n ?? 0, amount: amt }); }
         const closed = end < dubaiDay() && daysBetween(from, end).every((d) => st.ok.has(d));
         const ap = await db.from("inc_payouts").select("emp_id,rule_id,amount,approved_by,approved_at").eq("month", m);
         pays.push({ month: m, closed, opens: addDays(end, 1), lines, total: lines.reduce((a, x) => a + x.amount, 0), people: new Set(lines.map((x) => x.sim)).size,
@@ -450,8 +460,8 @@ Deno.serve(async (req) => {
       const from = (m + "-01") < st.start ? st.start : m + "-01", end = monthEnd(m);
       if (!(end < dubaiDay()) || !daysBetween(from, end).every((d) => st.ok.has(d))) return json({ ok: false, error: "month_open" });
       const { rs, per } = await tally(db, from, end);
-      const lines: Row[] = [];
-      for (const r of rs) { const rr = ranked(r, per, map); for (const [s, amt] of earned(r, rr)) lines.push({ month: m, emp_id: map.get(s)?.emp_id ?? null, rule_id: r.id, qty: rr.find((x) => x.sim === s)?.n ?? 0, amount: amt, approved_by: me.name }); }
+      const lines: Row[] = [], paid = payAll(rs, per, map);
+      for (const r of rs) { const rr = ranked(r, per, map); for (const [s, amt] of paid.get(r.id)!) lines.push({ month: m, emp_id: map.get(s)?.emp_id ?? null, rule_id: r.id, qty: rr.find((x) => x.sim === s)?.n ?? 0, amount: amt, approved_by: me.name }); }
       if (lines.some((x) => !x.emp_id)) return json({ ok: false, error: "link_first" });
       if (lines.length) { const r = await db.from("inc_payouts").upsert(lines); if (r.error) throw new Error(r.error.message); }
       return json({ ok: true, lines: lines.length, total: lines.reduce((a, x) => a + x.amount, 0) });
