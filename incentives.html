@@ -106,7 +106,10 @@ function say(e){
     not_manager:'Only a manager can open this.', read_only:'A master code can look but not change anything. Sign in to the app as a manager to change it.',
     no_pos_name:'That POS name is no longer on the list. Reload.', need_name:'Give the reward a name.', bad_number:'Amounts and minimums are numbers of 0 or more.',
     ready_needs_pay:'Before it can pay, say how much it pays.', ready_needs_buttons:'Before it can pay, pick at least one POS group or button.',
-    month_open:'This month is not closed yet: it opens once every day is read.', link_first:'Some people who earned a reward have no POS name linked. Link them first.' })[e] || 'Something went wrong. Try again.';
+    month_open:'This month is not closed yet: it opens once every day is read.', link_first:'Some people who earned a reward have no POS name linked. Link them first.',
+    month_past:'That month has ended, so its targets can no longer change.', month_has_targets:'That month already has targets. Change them one by one.',
+    nothing_to_copy:'There is nothing to copy from that month.', target_needs_number:'Say the number each person should reach (more than 0).',
+    too_many_targets:'A month can hold up to 12 targets. Remove one first.' })[e] || 'Something went wrong. Try again.';
 }
 function appToken(){
   try{ for(var i = 0; i < localStorage.length; i++){ var k = localStorage.key(i);
@@ -193,12 +196,20 @@ function board(){
       '<details class="card"><summary>Why is someone missing?</summary><p>Only Google reviews are read so far. A review counts when it names the person by first name; "Roberto" and "Robert" are left out because the restaurant&rsquo;s own name is in almost every review. SevenRooms feedback is not connected yet.</p></details>';
   }
   else if(S.tab === 'score'){
-    var sc = r.score;
-    h += '<div class="card"><h2>Monthly score</h2><span class="meta">10 points a month: 9 sales targets and the SOPs knowledge test.</span>' +
-      '<div class="row"><span>Sales targets set</span><b>' + sc.targets_set + ' of 9</b></div>' +
+    var sc = r.score, mn = monthName(sc.month);
+    h += '<div class="card"><h2>Monthly score · ' + mn + '</h2><span class="meta">Each sales target a person reaches this month is one point, plus the SOPs knowledge test. Managers set the targets every month.</span>' +
+      '<div class="row"><span>Sales targets set for ' + mn + '</span><b>' + sc.targets_set + '</b></div>' +
       '<div class="row"><span>SOPs test passed</span><b>' + sc.sops_passed + ' of ' + sc.sops_required + '</b></div>' +
-      '<span class="st wait">The 9 sales targets are not in the app yet, so no one scores on sales this month. Alessandro has sent them and they are being added.</span></div>' +
-      '<details class="card"><summary>What about average check?</summary><p>Average check needs the number of guests on each waiter&rsquo;s tables. The POS does not record covers reliably, so it is not counted until it does.</p></details>';
+      (sc.targets_set ? '' : '<span class="st wait">No sales target is set for ' + mn + ' yet, so no one scores on sales. A manager adds them in Rules, names and payouts.</span>') + '</div>';
+    if(sc.targets_set){
+      h += '<div class="card"><h2>Most targets reached</h2>' + (sc.people.length ? sc.people.slice(0, 10).map(function(x, i){ return '<div class="rank"><i>' + (i + 1) + '</i><span>' + esc(x.who) + '</span><b>' + x.hit + ' of ' + sc.targets_set + '</b></div>'; }).join('')
+        : '<div class="row"><span class="muted">No one has reached a target yet this month.</span></div>') + '</div>';
+      h += '<div class="grid">' + sc.targets.map(function(t){
+        return '<div class="card"><div class="head"><h2>' + esc(t.name) + '</h2><span class="rew">' + esc(t.target) + ' per person</span></div><span class="meta">' + esc(t.buttons) + '</span>' +
+          (t.top.length ? t.top.map(function(x){ return '<div class="row"><span>' + esc(x.who) + '</span><b>' + esc(x.n) + '</b></div>'; }).join('') : '<div class="row"><span class="muted">None sold yet</span><b>0</b></div>') +
+          '<span class="st ' + (t.reached ? 'ok' : 'wait') + '">' + (t.reached ? t.reached + (t.reached === 1 ? ' person has' : ' people have') + ' reached it' : 'No one has reached it yet') + '</span></div>'; }).join('') + '</div>';
+    }
+    h += '<details class="card"><summary>What about average check?</summary><p>Average check needs the number of guests on each waiter&rsquo;s tables. The POS does not record covers reliably, so it is not counted until it does.</p></details>';
   }
   h += '<details class="card"><summary>How it is counted</summary><p>Sales come from Simphony, by the name you log in with on the POS, read every morning. A day only counts once it matches Simphony&rsquo;s Net Sales. Amounts are net, before tax. Rewards are provisional until the month ends and a manager approves them. A reward still marked &ldquo;to be agreed&rdquo; shows who leads but pays no one until a manager agrees the rule.</p></details>';
   h += '<div style="text-align:center"><button class="link" id="out">Not you? Use another Employee ID</button></div></div>';
@@ -235,6 +246,11 @@ function mine(){
         '<div class="tile"><span class="l">My sales</span><span class="v">' + aed(r.net) + '</span><span class="n" style="color:var(--ok)">' + (r.rank ? ordinal(r.rank) + ' of ' + r.of + ' on the team' : 'Not ranked') + '</span></div></div>';
       h += '<div class="card" style="padding:6px 14px;gap:0">' + r.rows.map(function(x){
         return '<div class="rr"><div><div class="t">' + esc(x.name) + '</div><div class="d">' + esc(x.note) + '</div></div><div class="x">' + esc(x.n) + '</div></div>'; }).join('') + '</div>';
+      if(r.targets && r.targets.length){
+        var hit = r.targets.filter(function(t){ return t.done; }).length;
+        h += '<div class="card" style="padding:6px 14px;gap:0"><div class="rr"><div><div class="t">My targets · ' + m + '</div><div class="d">' + hit + ' of ' + r.targets.length + ' reached · one point each</div></div></div>' +
+          r.targets.map(function(t){ return '<div class="rr"><div><div class="t">' + esc(t.name) + '</div><div class="d">' + esc(t.note) + ' · target ' + esc(t.target) + '</div></div><div class="x">' + esc(t.n) + '</div></div>'; }).join('') + '</div>';
+      }
     }
     var rv = r.reviews, rn = rv.confirmed + rv.waiting;
     h += '<div class="card"><span style="font-weight:600">Guests who named you</span><span style="font-size:13px;color:var(--mid)">' +
@@ -280,7 +296,24 @@ function mgrView(){
         (x.min_qty != null ? esc(x.min_qty + (x.unit ? ' ' + x.unit : '')) : '—') + '</span><span>' + st + '</span><span>' + (ed ? '<button class="link" data-edit="' + esc(x.id) + '">Edit</button>' : '') + '</span></div>';
       return row + (S.edit && S.edit.id === x.id ? '<div style="min-width:0">' + editor(S.edit) + '</div>' : '');
     }).join('') + '</div>';
-  h += '<span class="meta">Monthly score: 9 of 10 sales targets — Alessandro has sent them; they are being added to the app, not set here. Average check needs covers per waiter, which the POS does not record reliably.</span></div>';
+  h += '</div>';
+
+  // monthly sales targets
+  var tm = r.tmonths, tmon = S.tmonth || tm.cur, tl = r.targets[tmon] || [], srcM = tmon === tm.next ? tm.cur : tm.prev, srcL = r.targets[srcM] || [];
+  h += '<div class="card"><div class="head" style="flex-wrap:wrap"><h3>Monthly sales targets</h3>' + (ed ? '<button class="btn line sm" id="tadd">Add a target</button>' : '') + '</div>' +
+    '<span class="meta">The number each person should reach in the month. Each target reached is one point on the Monthly score. Set this month&rsquo;s or next month&rsquo;s, and change them whenever you like until the month ends.</span>' +
+    '<div class="chips">' + [[tm.cur, 'This month · ' + monthName(tm.cur)], [tm.next, 'Next month · ' + monthName(tm.next)]].map(function(c){ return '<button class="chip" data-tm="' + c[0] + '" aria-pressed="' + (tmon === c[0]) + '">' + c[1] + '</button>'; }).join('') + '</div>';
+  if(S.tedit && S.tedit.id === '') h += teditor(S.tedit);
+  h += tl.length ? '<div class="tbl"><div class="tr h"><span>Target</span><span>POS buttons it counts</span><span>Each person</span><span></span><span></span><span></span></div>' + tl.map(function(t){
+      var pos = (t.families || []).map(function(f){ return f + ' group'; }).concat(t.items || []);
+      if((t.majors || []).length && t.min_unit_net) pos.push(t.majors[0] + ' at AED ' + aed(t.min_unit_net) + '+');
+      var row = '<div class="tr"><span style="font-weight:600">' + esc(t.name) + '</span><span>' + esc(pos.join(' · ')) + '</span><span>' + esc(Number(t.target_qty) + (t.unit ? ' ' + t.unit : '')) + '</span><span></span><span>' +
+        (ed ? (S.open['td' + t.id] ? '<button class="link" data-tdel="' + esc(t.id) + '">Yes, remove</button>' : '<button class="link" data-tdask="' + esc(t.id) + '">Remove</button>') : '') + '</span><span>' +
+        (ed ? '<button class="link" data-tedit="' + esc(t.id) + '">Edit</button>' : '') + '</span></div>';
+      return row + (S.tedit && S.tedit.id === t.id ? '<div style="min-width:0">' + teditor(S.tedit) + '</div>' : '');
+    }).join('') + '</div>'
+    : '<div class="row"><span class="muted">No target set for ' + monthName(tmon) + ' yet.</span></div>' + (ed && srcL.length ? '<div><button class="btn line sm" id="tcopy">Copy the ' + srcL.length + ' targets of ' + monthName(srcM) + '</button></div>' : '');
+  h += '<span class="meta">Average check is not offered: it needs the number of guests on each table, which the POS does not record reliably.</span></div>';
 
   // names
   h += '<div class="card"><h3>POS names to link</h3><span class="meta">Once per person. ' + r.names.length + ' of ' + (r.names.length + r.links.length) + ' still to link.</span>';
@@ -342,12 +375,13 @@ function wireMgr(){
   each('[data-apx]', function(b){ b.onclick = function(){ S.open['ap' + b.dataset.apx] = 0; mgrView(); }; });
   each('[data-approve]', function(b){ b.onclick = function(){ act({ action:'approve', month:b.dataset.approve }, 'Approved.'); }; });
   wireEditor();
+  wireTargets();
 }
 function act(body, ok){
   each('button', function(b){ b.disabled = true; });
   call(body).then(function(x){
     if(!x.ok){ S.err = say(x.error); each('button', function(b){ b.disabled = false; }); return mgrView(); }
-    S.note = ok; S.edit = null; mgr();
+    S.note = ok; S.edit = null; S.tedit = null; mgr();
   });
 }
 
@@ -390,6 +424,46 @@ function wireEditor(){
   on('e-cancel', 'onclick', function(){ S.edit = null; mgrView(); });
   on('e-save', 'onclick', function(){ grab(); var e = S.edit; act({ action:'rule_save', rule:{ id:e.id, name:e.name, kind:e.kind, pays_aed:e.pays_aed, pays_text:e.pays_text, min_qty:e.min_qty, unit:e.unit,
     families:e.families, items:e.items, majors:e.majors, min_unit_net:e.min_unit_net, ready:e.ready, open_question:e.open_question, active:e.active, sort:e.sort } }, 'Rule saved. The board uses it from now.'); });
+}
+
+/* the target editor */
+function teditor(t){
+  var fams = S.mgr.families, q = (t.q || '').toLowerCase(), items = [];
+  fams.forEach(function(f){ f.items.forEach(function(i){ if(!q || i.toLowerCase().indexOf(q) >= 0 || f.family.toLowerCase().indexOf(q) >= 0) items.push(i); }); });
+  items = items.filter(function(v, i, a){ return a.indexOf(v) === i; }).sort();
+  return '<div class="card ed" style="margin:10px 0;border-color:var(--vino)"><span class="meta">Target for ' + monthName(t.month) + '</span>' +
+    '<div class="two"><label>Target name<input type="text" id="t-name" value="' + esc(t.name) + '" maxlength="60" placeholder="e.g. Caviar"></label>' +
+    '<label>Each person should reach<input type="number" min="1" step="1" id="t-qty" value="' + esc(t.target_qty == null ? '' : t.target_qty) + '"></label>' +
+    '<label>Counted in<select id="t-unit"><option value=""' + (t.unit !== 'g' ? ' selected' : '') + '>Items</option><option value="g"' + (t.unit === 'g' ? ' selected' : '') + '>Grams (the number in the button name)</option></select></label></div>' +
+    '<label>Whole POS groups</label><div class="picks">' + fams.map(function(f){ return '<button type="button" class="pick" data-tfam="' + esc(f.family) + '" aria-pressed="' + (t.families.indexOf(f.family) >= 0) + '">' + esc(f.family) + '</button>'; }).join('') + '</div>' +
+    '<label>Single POS buttons<input type="text" id="t-q" value="' + esc(t.q || '') + '" placeholder="Search a button, e.g. truffle"></label>' +
+    (t.items.length ? '<div class="picks" style="max-height:none">' + t.items.map(function(i){ return '<button type="button" class="pick" data-titem="' + esc(i) + '" aria-pressed="true">' + esc(i) + ' ×</button>'; }).join('') + '</div>' : '') +
+    '<div class="picks">' + items.filter(function(i){ return t.items.indexOf(i) < 0; }).slice(0, 80).map(function(i){ return '<button type="button" class="pick" data-titem="' + esc(i) + '" aria-pressed="false">' + esc(i) + '</button>'; }).join('') + '</div>' +
+    '<details' + ((t.majors || []).length ? ' open' : '') + '><summary class="muted" style="cursor:pointer;min-height:32px">Count by price instead (premium bottles)</summary><div class="two" style="margin-top:8px">' +
+    '<label>Major group<select id="t-major"><option value="">—</option>' + S.mgr.majors.map(function(m){ return '<option' + ((t.majors || [])[0] === m ? ' selected' : '') + '>' + esc(m) + '</option>'; }).join('') + '</select></label>' +
+    '<label>A button at AED (net) or more<input type="number" min="0" step="1" id="t-unitnet" value="' + esc(t.min_unit_net == null ? '' : t.min_unit_net) + '"></label></div></details>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="t-save">Save the target</button><button class="btn line" id="t-cancel">Cancel</button></div></div>';
+}
+function tgrab(){
+  var t = S.tedit; if(!t) return; var v = function(id){ var x = document.getElementById(id); return x ? x.value : ''; };
+  t.name = v('t-name'); t.target_qty = v('t-qty'); t.unit = v('t-unit'); var mj = v('t-major'); t.majors = mj ? [mj] : []; t.min_unit_net = v('t-unitnet');
+}
+function wireTargets(){
+  var r = S.mgr, tm = r.tmonths, tmon = S.tmonth || tm.cur, srcM = tmon === tm.next ? tm.cur : tm.prev;
+  each('[data-tm]', function(b){ b.onclick = function(){ S.tmonth = b.dataset.tm; S.tedit = null; mgrView(); }; });
+  on('tadd', 'onclick', function(){ S.edit = null; S.tedit = { id:'', month:tmon, name:'', target_qty:'', unit:'', families:[], items:[], majors:[], min_unit_net:'', sort:100 }; mgrView(); });
+  each('[data-tedit]', function(b){ b.onclick = function(){ var x = (r.targets[tmon] || []).filter(function(q){ return q.id === b.dataset.tedit; })[0]; S.edit = null; S.tedit = JSON.parse(JSON.stringify(x)); mgrView(); }; });
+  each('[data-tdask]', function(b){ b.onclick = function(){ S.open['td' + b.dataset.tdask] = 1; mgrView(); }; });
+  each('[data-tdel]', function(b){ b.onclick = function(){ act({ action:'target_delete', id:b.dataset.tdel }, 'Target removed.'); }; });
+  on('tcopy', 'onclick', function(){ act({ action:'target_copy', from:srcM, to:tmon }, 'Copied. Change any number you like.'); });
+  if(!S.tedit) return;
+  each('[data-tfam]', function(b){ b.onclick = function(){ tgrab(); var f = b.dataset.tfam, l = S.tedit.families, i = l.indexOf(f); if(i >= 0) l.splice(i, 1); else l.push(f); mgrView(); }; });
+  each('[data-titem]', function(b){ b.onclick = function(){ tgrab(); var f = b.dataset.titem, l = S.tedit.items, i = l.indexOf(f); if(i >= 0) l.splice(i, 1); else l.push(f); mgrView(); }; });
+  var q = document.getElementById('t-q'), tt = null;
+  if(q) q.oninput = function(){ clearTimeout(tt); tt = setTimeout(function(){ tgrab(); S.tedit.q = q.value; mgrView(); var n = document.getElementById('t-q'); if(n){ n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); };
+  on('t-cancel', 'onclick', function(){ S.tedit = null; mgrView(); });
+  on('t-save', 'onclick', function(){ tgrab(); var t = S.tedit; act({ action:'target_save', target:{ id:t.id, month:t.month, name:t.name, target_qty:t.target_qty, unit:t.unit,
+    families:t.families, items:t.items, majors:t.majors, min_unit_net:t.min_unit_net, sort:t.sort } }, 'Target saved. The Monthly score uses it from now.'); });
 }
 
 boot();

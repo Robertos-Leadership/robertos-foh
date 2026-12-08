@@ -7,6 +7,7 @@
 //   me                          staff by Employee ID: their own numbers
 //   mgr                         managers (app login) edit; master codes read
 //   link | review | rule_save | approve     manager app login only
+//   target_save | target_delete | target_copy  manager app login only: the month's sales targets (inc_targets)
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const CORS = {
@@ -130,6 +131,34 @@ async function tally(db: DB, from: string, to: string) {
   }
   return { rs, per };
 }
+// ---- monthly sales targets (inc_targets): a number per person for the month; reaching it scores 1 point ----------
+const TARGET_COLS = "id,month,name,families,items,majors,min_unit_net,unit,target_qty,sort,updated_by,updated_at";
+const MONTH_RE = /^[0-9]{4}-[0-9]{2}$/;
+const prevMonth = (m: string) => addDays(m + "-01", -1).slice(0, 7);
+const nextMonth = (m: string) => addDays(monthEnd(m), 1).slice(0, 7);
+async function targetsOf(db: DB, month: string) {
+  const r = await db.from("inc_targets").select(TARGET_COLS).eq("month", month).order("sort").order("name");
+  if (r.error) throw new Error(r.error.message);
+  return (r.data || []) as Row[];
+}
+async function targetTally(db: DB, month: string, start: string) {
+  const ts = await targetsOf(db, month);
+  const from = month + "-01" < start ? start : month + "-01", end = monthEnd(month), to = end < dubaiDay() ? end : dubaiDay();
+  const per = new Map<string, Record<string, number>>();
+  if (ts.length && from <= to) {
+    const items = await all(() => db.from("inc_sim_items").select("sim_emp_id,major,family,item,qty,net").gte("day", from).lte("day", to));
+    for (const it of items) for (const t of ts) if (counts(t, it)) {
+      const k = String(it.sim_emp_id), p = per.get(k) || {}; p[t.id] = (p[t.id] || 0) + amount(t, it); per.set(k, p);
+    }
+  }
+  return { ts, per };
+}
+function targetLine(t: Row): string {
+  const pos = ((t.families || []) as string[]).map((f) => f + " group").concat(t.items || []);
+  if ((t.majors || []).length && t.min_unit_net) pos.push(t.majors[0] + " at AED " + Number(t.min_unit_net).toLocaleString("en-US") + "+");
+  return pos.length > 3 ? pos.slice(0, 3).join(", ") + " + " + (pos.length - 3) + " more" : pos.join(", ");
+}
+
 function ruleLine(r: Row): string {
   if (r.kind === "reach") return "Everyone who reaches " + r.min_qty + (r.unit ? " " + r.unit : "") + " in the month" + ((r.families || []).length ? " · " + r.families.join(", ") : "");
   if (r.kind === "each" && !r.min_unit_net && (r.families || []).length) return "Per one sold · " + r.families.join(", ");
@@ -175,6 +204,20 @@ function statusOf(r: Row, rows: { sim: string; n: number }[], map: Map<string, R
 }
 const first = (s: unknown) => String(s ?? "").split(" ")[0];
 const fmtN = (n: number, unit: string) => (Math.round(n * 100) / 100).toLocaleString("en-US") + (unit ? " " + unit : "");
+
+// the monthly score's sales part: this month's targets, how many people reached each, who has the most
+async function scoreOf(db: DB, start: string, map: Map<string, Row>, sopsPassed: number, sopsRequired: number) {
+  const month = dubaiDay().slice(0, 7), { ts, per } = await targetTally(db, month, start);
+  const ranked = (sim: string) => { const w = map.get(sim); return !!w && !w.notRanked; };
+  const targets = ts.map((t) => {
+    const rows = [...per.entries()].filter(([s, p]) => ranked(s) && (p[t.id] || 0) > 0).map(([s, p]) => ({ s, n: p[t.id] })).sort((a, b) => b.n - a.n);
+    return { id: t.id, name: t.name, target: fmtN(Number(t.target_qty), t.unit), buttons: targetLine(t), reached: rows.filter((x) => x.n >= Number(t.target_qty)).length,
+      top: rows.slice(0, 3).map((x) => ({ who: map.get(x.s)?.name, n: fmtN(x.n, t.unit), done: x.n >= Number(t.target_qty) })) };
+  });
+  const people = [...per.entries()].filter(([s]) => ranked(s)).map(([s, p]) => ({ who: map.get(s)!.name, hit: ts.filter((t) => (p[t.id] || 0) >= Number(t.target_qty)).length }))
+    .filter((x) => x.hit > 0).sort((a, b) => b.hit - a.hit || a.who.localeCompare(b.who));
+  return { month, targets_set: ts.length, targets, people, sops_passed: sopsPassed, sops_required: sopsRequired };
+}
 
 // ---- reviews: Google, 4 or 5 stars, naming a team member by first name --------------------------------------------
 // "Robert"/"Roberto" are left out: the restaurant's own name puts them in almost every review.
@@ -254,7 +297,7 @@ Deno.serve(async (req) => {
       return json({ ok: true, from: g.from, to: g.to, period: g.period, days: span.length, days_read: read.length,
         missing: span.filter((d) => !st.ok.has(d) && d < dubaiDay()), today_unread: span.includes(dubaiDay()),
         read_up_to: st.upTo, checked: st.checked, cards, totals, recognition,
-        score: { targets_set: 0, sops_passed: sopsPassed, sops_required: req.count ?? 0 } });
+        score: await scoreOf(db, st.start, map, sopsPassed, req.count ?? 0) });
     }
 
     if (action === "me") {
@@ -287,7 +330,10 @@ Deno.serve(async (req) => {
       const at = await all(() => db.from("learn_attempts").select("emp_id,passed,finished_at").eq("topic", "sops"));
       const myAt = at.filter((x) => same(x.emp_id, me.emp) && x.finished_at);
       const sops = myAt.some((x) => x.passed) ? "passed" : myAt.length ? "tried" : "todo";
-      return json({ ok: true, name: me.name, role: me.role, linked: ids.size > 0, pos_names: mine.map((x) => x.name), month, read_up_to: st.upTo,
+      const tt = await targetTally(db, month, st.start);
+      const targets = tt.ts.map((t) => { let n = 0; for (const s of ids) n += tt.per.get(s)?.[t.id] || 0; const goal = Number(t.target_qty);
+        return { name: t.name, n: fmtN(n, t.unit), target: fmtN(goal, t.unit), done: n >= goal, note: n >= goal ? "Reached" : fmtN(goal - n, t.unit) + " to go" }; });
+      return json({ ok: true, name: me.name, role: me.role, linked: ids.size > 0, pos_names: mine.map((x) => x.name), month, read_up_to: st.upTo, targets,
         rewards, net: r2(myNet), rank: myRank, of: totals.length, rows, reviews: { confirmed: hits.filter((h) => h.state === "confirmed").length, waiting: hits.filter((h) => h.state === "waiting").length }, sops });
     }
 
@@ -321,7 +367,9 @@ Deno.serve(async (req) => {
         pays.push({ month: m, closed, opens: addDays(end, 1), lines, total: lines.reduce((a, x) => a + x.amount, 0), people: new Set(lines.map((x) => x.sim)).size,
           approved: ap.data || [], unlinked: lines.filter((x) => !x.emp).length });
       }
-      return json({ ok: true, edit: me.edit, name: me.name, role: me.role, rules: rs, families, majors: [...majors].sort(), names, links,
+      const tm = { prev: prevMonth(cur), cur, next: nextMonth(cur) };
+      const targets: Record<string, Row[]> = {}; for (const m of [tm.prev, tm.cur, tm.next]) targets[m] = await targetsOf(db, m);
+      return json({ ok: true, edit: me.edit, name: me.name, role: me.role, rules: rs, families, majors: [...majors].sort(), names, links, tmonths: tm, targets,
         staff: floor.map((s) => ({ emp: String(s.emp_id).trim(), name: s.name, role: s.role })).sort((a, c) => a.name.localeCompare(c.name)),
         reviews: hits.filter((h) => h.state === "waiting"), decided: hits.filter((h) => h.state !== "waiting").length, pays, read_up_to: st.upTo });
     }
@@ -361,6 +409,41 @@ Deno.serve(async (req) => {
       const r = await db.from("inc_rules").upsert(row);
       if (r.error) throw new Error(r.error.message);
       return json({ ok: true, id });
+    }
+    if (action === "target_save" || action === "target_delete" || action === "target_copy") {
+      const cur = dubaiDay().slice(0, 7);
+      if (action === "target_copy") {
+        const from = String(b.from ?? ""), to = String(b.to ?? "");
+        if (!MONTH_RE.test(from) || !MONTH_RE.test(to)) return json({ ok: false, error: "bad_request" });
+        if (to < cur) return json({ ok: false, error: "month_past" });
+        if ((await targetsOf(db, to)).length) return json({ ok: false, error: "month_has_targets" });
+        const src = await targetsOf(db, from); if (!src.length) return json({ ok: false, error: "nothing_to_copy" });
+        const rows = src.map((t, i) => ({ ...t, id: to + "-" + Date.now().toString(36) + "-" + i, month: to, updated_by: me.name, updated_at: new Date().toISOString() }));
+        const r = await db.from("inc_targets").insert(rows); if (r.error) throw new Error(r.error.message);
+        return json({ ok: true, copied: rows.length });
+      }
+      const x = (action === "target_delete" ? { id: b.id } : (b.target || {})) as Row;
+      const id = String(x.id ?? "").trim();
+      const old = id ? (await db.from("inc_targets").select("month").eq("id", id).maybeSingle()).data : null;
+      if (old && String(old.month) < cur) return json({ ok: false, error: "month_past" });
+      if (action === "target_delete") {
+        if (!old) return json({ ok: false, error: "bad_request" });
+        const r = await db.from("inc_targets").delete().eq("id", id); if (r.error) throw new Error(r.error.message);
+        return json({ ok: true });
+      }
+      const month = String(x.month ?? ""); if (!MONTH_RE.test(month)) return json({ ok: false, error: "bad_request" });
+      if (month < cur) return json({ ok: false, error: "month_past" });
+      const name = String(x.name ?? "").trim().slice(0, 60); if (!name) return json({ ok: false, error: "need_name" });
+      const arr = (v: unknown) => Array.isArray(v) ? v.map((q) => String(q).trim()).filter(Boolean).slice(0, 300) : [];
+      const goal = Number(x.target_qty), unitNet = x.min_unit_net === "" || x.min_unit_net == null ? null : Number(x.min_unit_net);
+      if (!isFinite(goal) || goal <= 0) return json({ ok: false, error: "target_needs_number" });
+      if (unitNet != null && (!isFinite(unitNet) || unitNet < 0)) return json({ ok: false, error: "bad_number" });
+      const row = { id: id || month + "-" + Date.now().toString(36), month, name, families: arr(x.families), items: arr(x.items), majors: arr(x.majors), min_unit_net: unitNet,
+        unit: x.unit === "g" ? "g" : "", target_qty: goal, sort: Number.isFinite(Number(x.sort)) ? Number(x.sort) : 100, updated_by: me.name, updated_at: new Date().toISOString() };
+      if (!row.families.length && !row.items.length && !(row.majors.length && row.min_unit_net)) return json({ ok: false, error: "ready_needs_buttons" });
+      if (!id && (await targetsOf(db, month)).length >= 12) return json({ ok: false, error: "too_many_targets" });
+      const r = await db.from("inc_targets").upsert(row); if (r.error) throw new Error(r.error.message);
+      return json({ ok: true, id: row.id });
     }
     if (action === "approve") {
       const m = String(b.month ?? ""); if (!/^\d{4}-\d{2}$/.test(m)) return json({ ok: false, error: "bad_request" });
