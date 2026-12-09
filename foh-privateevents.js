@@ -423,6 +423,11 @@ function peSmSummary(courses){
 }
 
 function peStatusMeta(k){ for(var i=0;i<PE_STATUS.length;i++) if(PE_STATUS[i].k===k) return PE_STATUS[i]; return PE_STATUS[0]; }
+// Giorgia, 9 Dec 2026: some clients pay the whole amount in advance, not just the
+// deposit. The booking keeps status 'deposit', so every list, report, kitchen feed
+// and the CRM read it exactly as before; paid_full_at only adds the fact, and every
+// place that names the status says "Fully prepaid" instead of "Deposit paid".
+function peStatusLabel(e){ return (e && e.status==='deposit' && e.paid_full_at) ? 'Fully prepaid' : peStatusMeta(e && e.status).n; }
 function peEsc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function peMoney(n){ return n==null||isNaN(n) ? '—' : Math.round(Number(n)).toLocaleString('en-US'); }
 function peToast(msg, bad){ if(typeof toast==='function') toast(msg, !!bad); else alert(msg); }
@@ -1834,7 +1839,7 @@ function peListRow(e){
   // straight off PE_STATUS_COL -- the same six colours the calendar legend and the status
   // pills already use, so the row says where it stands without spending a word on it.
   var scol = (PE_STATUS_COL[e.status] || PE_STATUS_COL.draft).b;
-  return '<div class="pe-lrow" style="--sc:'+scol+'" title="'+peEsc(peStatusMeta(e.status).n)+'" onclick="peGo(\'event\',\''+e.id+'\')">'+
+  return '<div class="pe-lrow" style="--sc:'+scol+'" title="'+peEsc(peStatusLabel(e))+'" onclick="peGo(\'event\',\''+e.id+'\')">'+
     '<span class="pe-spine"></span><span class="pe-sdot"></span>'+
     '<div style="flex:1;min-width:0"><div style="font-size:14px;font-weight:600;color:#2C1810">'+nameHtml+'</div>'+
     '<div style="font-size:11.5px;color:#5C3D2E">'+(parts.join(' · ')||'—')+'</div></div>'+
@@ -2857,7 +2862,7 @@ function peClientCard(id){
       var m = peStatusMeta(e.status), v = peEventValue(e);
       return '<div style="display:flex;align-items:center;gap:10px;padding:9px 2px;border-bottom:1px solid rgba(107,31,42,.10);cursor:pointer" onclick="document.querySelector(\'.pe-modal-bg\').remove();peGo(\'event\',\''+e.id+'\')">'+
         '<div style="flex:1;min-width:0"><div style="font-size:13px;color:#2C1810">'+peEsc(e.client_name||'Unnamed')+
-          ' <span class="pe-pill '+m.pill+'" style="font-size:10px;padding:1px 7px">'+peEsc(m.n)+'</span></div>'+
+          ' <span class="pe-pill '+m.pill+'" style="font-size:10px;padding:1px 7px">'+peEsc(peStatusLabel(e))+'</span></div>'+
         '<div style="font-size:11.5px;color:#5C3D2E">'+(e.event_date ? peDLabel(e.event_date) : 'no date yet')+
           (e.area ? ' \u00b7 '+peEsc(e.area) : '')+(e.guests ? ' \u00b7 '+e.guests+' guests' : '')+'</div></div>'+
         (v ? '<div style="font-size:12.5px;color:#5C3D2E;white-space:nowrap">AED '+peMoney(v)+'</div>' : '')+
@@ -3008,7 +3013,7 @@ function peRenderCalendar(){
       h += '<div class="pe-card" style="padding:9px 12px;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:pointer'+(r.held?';border-style:dashed;opacity:.85':'')+'" onclick="peGo(\'event\',\''+e.id+'\')">'+
         '<span><b style="font-size:13px;color:#2C1810">'+(r.held?'<span style="color:#4F4535;font-weight:400">or: </span>':'')+peEsc(e.client_name||e.company||'Unnamed')+'</b>'+(e.guests?' · '+e.guests+' guests':'')+'<br><span style="font-size:11px;color:#4F4535">'+
         (r.held ? 'One of the dates held for this booking — counted on '+peEsc(peDLabel(e.event_date)) : peEsc(where))+'</span></span>'+
-        '<span class="pe-pill '+(r.held?'pe-p-draft':pm.pill)+'">'+(r.held?'Date held':pm.n)+'</span></div>';
+        '<span class="pe-pill '+(r.held?'pe-p-draft':pm.pill)+'">'+(r.held?'Date held':peStatusLabel(e))+'</span></div>';
     });
   });
   h += '</div>';
@@ -3179,7 +3184,7 @@ function peLeadsStrip(){
   if(leads.length){
     var lv = leads.reduce(function(a,e){ return a+(peEventValue(e)||0); }, 0);
     h += '<div style="margin:18px 2px 7px"><span class="pe-lbl" style="margin:0;font-size:11px">Leads ('+leads.length+') — no date yet, not counted in the pipeline'+(lv?' · AED '+peMoney(lv)+' if they land':'')+'</span></div>';
-    h += leads.map(function(e){ return row(e, peStatusMeta(e.status).n+' &mdash; no date yet, chase it'); }).join('');
+    h += leads.map(function(e){ return row(e, peStatusLabel(e)+' &mdash; no date yet, chase it'); }).join('');
   }
   return h;
 }
@@ -3428,12 +3433,16 @@ function peRenderEvent(){
        '<span class="pe-tab" onclick="peGo(\''+bt.view+'\')">‹ Back to '+bt.label+'</span>'+
        (bt.view!=='list'?'<span class="pe-tab" onclick="peGo(\'list\')">⌂ Events home</span>':'')+'</span>'+
        '<span style="display:flex;align-items:center;gap:8px">'+(ce?'<span class="pe-tab" onclick="peGo(\'guidedevent\',\''+e.id+'\')">Walk me through it</span>':'')+
-       '<span class="pe-pill '+m.pill+'" style="font-size:12px">'+m.n+'</span></span></div>';
+       '<span class="pe-pill '+m.pill+'" style="font-size:12px">'+peStatusLabel(e)+'</span></span></div>';
   h += peViewBanner();
 
   // status stepper — read-only users see where the event stands, but can't move it
+  var paidFull = e.status==='deposit' && !!e.paid_full_at;
   h += '<div class="pe-steps">'+PE_STATUS.filter(function(s){return s.k!=='lost' && s.k!=='hold';}).map(function(s){
-    return '<span class="pe-step'+(e.status===s.k?' cur':'')+'"'+(ce?' onclick="peSetStatus(\''+e.id+'\',\''+s.k+'\')"':' style="cursor:default"')+'>'+s.n+'</span>';
+    var step = '<span class="pe-step'+(e.status===s.k && !(s.k==='deposit' && paidFull)?' cur':'')+'"'+(ce?' onclick="peSetStatus(\''+e.id+'\',\''+s.k+'\')"':' style="cursor:default"')+'>'+s.n+'</span>';
+    // Giorgia, 9 Dec 2026: the client paid everything up front, not a deposit.
+    if(s.k==='deposit') step += '<span class="pe-step'+(paidFull?' cur':'')+'"'+(ce?' onclick="peSetStatus(\''+e.id+'\',\'paidfull\')"':' style="cursor:default"')+'>Fully prepaid</span>';
+    return step;
   }).join('')+'<span class="pe-step'+(e.status==='hold'?' cur':'')+'" style="margin-left:auto'+(ce?'':';cursor:default')+'"'+(ce?' onclick="peSetStatus(\''+e.id+'\',\'hold\')"':'')+'>On hold</span>'+
     '<span class="pe-step'+(e.status==='lost'?' cur':'')+'"'+(ce?' onclick="peSetStatus(\''+e.id+'\',\'lost\')"':' style="cursor:default"')+'>Lost</span></div>';
   if(e.status==='hold'){
@@ -3478,7 +3487,7 @@ function peRenderEvent(){
   if(clashes.length){
     h += '<div style="background:#FBE9E7;border:1px solid #E8A99E;border-radius:10px;padding:9px 12px;margin-bottom:12px;font-size:12.5px;color:#8A2A1A">'+
       clashes.map(function(c){
-        var who = '<span style="text-decoration:underline;cursor:pointer" onclick="peGo(\'event\',\''+c.ev.id+'\')">'+peEsc(c.ev.client_name||c.ev.company||'another event')+'</span> ('+peEsc(peStatusMeta(c.ev.status).n)+')';
+        var who = '<span style="text-decoration:underline;cursor:pointer" onclick="peGo(\'event\',\''+c.ev.id+'\')">'+peEsc(c.ev.client_name||c.ev.company||'another event')+'</span> ('+peEsc(peStatusLabel(c.ev))+')';
         return '⚠ '+(c.mineAlt ? 'On the alternative date <b>' : 'On <b>')+peEsc(peDLabel(c.date))+'</b>'+
           (c.buyout ? ' the <b>full venue</b> is taken' : ' <b>'+peEsc(c.area||'that space')+'</b> is already booked')+
           ' — '+who+(c.theirAlt ? ' <i>(their alternative date)</i>' : '');
@@ -4744,18 +4753,27 @@ async function peDeleteEvent(id){
 }
 async function peSetStatus(id, status){
   if(!peCanEdit()){ peToast('View only — ask Sophie, Ouafaa or Francesco to make changes', true); return; }
-  var e = peEvById(id); if(!e || e.status===status) return;
+  var e = peEvById(id); if(!e) return;
+  if(status==='paidfull'){ pePaidFull(id); return; }
+  // Tapping "Deposit paid" on a fully prepaid booking corrects it back to a deposit.
+  if(e.status===status && !(status==='deposit' && e.paid_full_at)) return;
   if(status==='lost'){ peAskLostReason(id); return; }
   // #11 — Confirmed / Deposit paid are real commitments the kitchen and hostess
   // act on. Name the consequence before flipping.
   if(status==='confirmed' && !(await peConfirm({title:'Mark as Confirmed?', html:'The kitchen and hostess team treat this as <b>ON</b> — they will prep and staff for it.', ok:'Mark Confirmed', cancel:'Not yet'}))) return;
   if(status==='hold' && !(await peConfirm({title:'Put this event on hold?', html:'Not cancelled — paused until the host gives a new date. It comes <b>off</b> the kitchen and hostess lists and out of the pipeline and revenue figures. You find it under <b>On hold</b>.', ok:'Put on hold', cancel:'Not yet'}))) return;
-  if(status==='deposit' && !(await peConfirm({title:'Mark Deposit paid?', body:'This records the client’s deposit as received and keeps the event confirmed.', ok:'Mark Deposit paid', cancel:'Not yet'}))) return;
-  var was = e.status;
-  var r = await sb.from('events_desk').update({status:status, updated_by:peActor(), updated_at:new Date().toISOString()}).eq('id', id);
+  if(status==='deposit' && !(await peConfirm({title:'Mark Deposit paid?', body:(e.paid_full_at ? 'This changes it from Fully prepaid back to a deposit only, and keeps the event confirmed.' : 'This records the client’s deposit as received and keeps the event confirmed.'), ok:'Mark Deposit paid', cancel:'Not yet'}))) return;
+  var was = e.status, wasFull = !!e.paid_full_at && e.status==='deposit';
+  var upd = {status:status, updated_by:peActor(), updated_at:new Date().toISOString()};
+  // Moving back down the pipeline undoes "Fully prepaid"; Done, On hold and Lost keep
+  // it, because the money was still paid in full.
+  var clearFull = !!e.paid_full_at && ['draft','sent','confirmed','deposit'].indexOf(status)>=0;
+  if(clearFull){ upd.paid_full_at = null; upd.paid_full_by = null; }
+  var r = await sb.from('events_desk').update(upd).eq('id', id);
   if(r.error){ peToast('Status NOT changed — check connection', true); return; }
   e.status = status;
-  sb.from('event_log').insert({event_id:id, action:'status', detail:was+' → '+status, actor:peActor()}).then(function(){ peLoadLog(id); });
+  if(clearFull){ e.paid_full_at = null; e.paid_full_by = null; }
+  sb.from('event_log').insert({event_id:id, action:'status', detail:(wasFull?'fully prepaid':was)+' → '+status, actor:peActor()}).then(function(){ peLoadLog(id); });
   renderMain();
   if(status==='confirmed'){
     peToast('Confirmed ✓ — now send the event brief so the kitchen and hostess have it.');
@@ -4776,6 +4794,22 @@ async function peSetStatus(id, status){
     peToast('Saved ✓');
   }
 }
+// Giorgia, 9 Dec 2026: "one more button saying full prepayment done instead of just
+// deposit". Status stays 'deposit' (see peStatusLabel); paid_full_at records it.
+async function pePaidFull(id){
+  if(!peCanEdit()){ peToast('View only — ask Sophie, Ouafaa or Francesco to make changes', true); return; }
+  var e = peEvById(id); if(!e) return;
+  if(e.status==='deposit' && e.paid_full_at) return;
+  var amt = peAgPayable(e);
+  if(!(await peConfirm({title:'Mark Fully prepaid?', html:'This records that the client paid the <b>full amount in advance</b>'+(amt?' — <b>AED '+peMoney(amt)+'</b> on the agreement':'')+', not just a deposit. The event stays confirmed.', ok:'Mark Fully prepaid', cancel:'Not yet'}))) return;
+  var was = e.status, now = new Date().toISOString(), who = peActor();
+  var r = await sb.from('events_desk').update({status:'deposit', paid_full_at:now, paid_full_by:who, updated_by:who, updated_at:now}).eq('id', id);
+  if(r.error){ peToast('NOT saved — check connection', true); return; }
+  e.status = 'deposit'; e.paid_full_at = now; e.paid_full_by = who;
+  sb.from('event_log').insert({event_id:id, action:'status', detail:was+' → fully prepaid'+(amt?' (AED '+Math.round(amt)+')':''), actor:who}).then(function(){ peLoadLog(id); });
+  renderMain();
+  peToast('Fully prepaid ✓');
+}
 var PE_LOST_REASONS = ['Price too high','Date not available','Chose another venue','No response','Guest cancelled'];
 // Valentina, 17 Jul 2026: when a client cancels after paying, there was nowhere to
 // record what happened to the deposit — it ended in a free-text note, so nothing
@@ -4785,6 +4819,7 @@ var PE_DEPOSIT_OUTCOMES = ['Deposit kept','Deposit refunded','Deposit moved to a
 function peHadDeposit(e){
   if(!e) return false;
   if(['deposit','done'].indexOf(e.status)>=0) return true;
+  if(e.paid_full_at) return true;
   if(e.status!=='hold') return false;   // held: look back at whether it was ever paid
   return (peState.log[e.id]||[]).some(function(l){ return l.action==='status' && /^deposit →|→ deposit$/.test(String(l.detail||'')); });
 }
@@ -5658,7 +5693,7 @@ function peBriefBodyHTML(e){
   // to decide whether to trust the sheet always said today and named the reader.
   // The actor is deliberately left off: only some update paths write updated_by, so
   // printing it would name a stale person.
-  body += row('Status', peStatusMeta(e.status).n)+
+  body += row('Status', peStatusLabel(e))+
     row('Last update', e.updated_at ? new Date(e.updated_at).toLocaleDateString('en-GB') : '—');
   body += '</table>';
   body += peSetMenuPrepHTML(e);
@@ -11254,7 +11289,7 @@ function peForecastData(){
 function peForecastHTML(fc){
   var rows = fc.rows.map(function(e){
     return '<tr><td>'+peDLabel(e.event_date)+'</td><td>'+peEsc(e.client_name||'')+(e.company?' \u2014 '+peEsc(e.company):'')+'</td>'+
-      '<td>'+peEsc(e.area||'')+'</td><td>'+(e.guests||'')+'</td><td>'+peEsc(peStatusMeta(e.status).n)+'</td>'+
+      '<td>'+peEsc(e.area||'')+'</td><td>'+(e.guests||'')+'</td><td>'+peEsc(peStatusLabel(e))+'</td>'+
       '<td style="text-align:right">'+peMoney(peEventValue(e))+'</td></tr>';
   }).join('');
   return '<div class="brand">'+peLogoImg()+'</div><div class="fs-h">EVENTS FORECAST \u2014 '+peEsc(fc.from)+' to '+peEsc(fc.to)+'</div>'+
