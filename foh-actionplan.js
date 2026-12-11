@@ -1230,11 +1230,31 @@ document.addEventListener('visibilitychange', apAutoRefresh);
 function apTargetNum(m){
   var t = String(m.target || ''), r = t.match(/^\s*([\d.]+)\s*%?\s*(\([^)]*\))?\s*$/);
   if(r) return Number(r[1]);
-  // money: the first figure is the next target ("AED 30k by end Nov · 50k by Dec" = 30000)
-  r = m.unit === 'AED' && t.match(/([\d.]+)\s*k\b/i);
-  if(r) return Number(r[1]) * 1000;
+  // money: a target per month ("AED 30k by end Nov · 50k by Dec"). The one that
+  // counts is the first whose month has not ended yet (Dubai date), so from
+  // 1 Dec this reads 50000. 11 Dec 2026, Francesco: "Yes, fix it" — before,
+  // it always took the first figure and kept judging December against 30k.
+  if(m.unit === 'AED'){ var mt = apMoneyTarget(t); if(mt != null) return mt; }
   r = t.match(/\(([^)]*?)([\d.]+)%?\)/);
   return r ? Number(r[2]) : null;
+}
+function apMoneyTarget(t){
+  var MON = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+  var segs = String(t).split(/\s*[·•|]\s*/), list = [];
+  segs.forEach(function(sg){
+    var v = sg.match(/([\d.]+)\s*k\b/i); if(!v) return;
+    var mo = sg.toLowerCase().match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/);
+    list.push({ v: Number(v[1]) * 1000, mo: mo ? MON.indexOf(mo[1]) : null });
+  });
+  if(!list.length) return null;
+  var today = apToday(), y = Number(today.slice(0, 4)), cm = Number(today.slice(5, 7)) - 1;
+  for(var i = 0; i < list.length; i++){
+    var it = list[i]; if(it.mo == null) return it.v;          // no month: it holds from now on
+    var yy = it.mo < cm - 6 ? y + 1 : (it.mo > cm + 5 ? y - 1 : y);   // nearest year to today
+    var end = new Date(Date.UTC(yy, it.mo + 1, 0)).toISOString().slice(0, 10);
+    if(end >= today) return it.v;
+  }
+  return list[list.length - 1].v;                              // every month passed: the last one holds
 }
 function apBaseNum(m){ var r = String(m.baseline || '').match(/(\d+(?:\.\d+)?)(\s*k\b)?/i); return r ? Number(r[1]) * (r[2] ? 1000 : 1) : null; }
 // Stored weekly (or monthly) figures, oldest first. Closed nights stay in as gaps.
