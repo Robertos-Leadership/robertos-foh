@@ -76,7 +76,16 @@ var PE_STATUS_COL = {
   hold:     {bg:'#E3D3EC', t:'#4A2160', b:'#8A57A6'},
   lost:     {bg:'#EDB9B0', t:'#7E1A0C', b:'#BB3A28'}
 };
-var PE_AREAS = ['Piemonte','Cortile','Restaurant terrace','Scala and Bar','Scala lounge','Scala terrace','Full venue'];
+var PE_AREAS = ['Piemonte','Cortile','Restaurant terrace','Scala and Bar','Scala lounge','Scala terrace','Full private restaurant','Full private Scala','Full venue'];
+// The two half-venue hires (team request, 11 Dec 2026). Each takes every space on
+// its own side, so it clashes with any of them — not only with its own name.
+// Cortile sits under both: nobody has booked it yet and its side is not confirmed,
+// and a false nudge is better than a silent double-booking.
+// 'Restaurant' is the old saved name, from before the list changed.
+var PE_PRIVATE_SIDES = {
+  'Full private restaurant': ['Piemonte','Restaurant terrace','Restaurant','Cortile'],
+  'Full private Scala':      ['Scala and Bar','Scala lounge','Scala terrace','Cortile']
+};
 var PE_TYPES = ['Gathering','Private gathering','Dinner','Lunch','Reception','Full buyout'];
 // Where a booking came from. Valentina (17 Jul 2026): a promoter's "table of 30,
 // my usual 10%" lived only in her phone; Andrea, same day: "lead from and handler
@@ -2087,6 +2096,20 @@ function peGrossOf(net){ return (net == null) ? null : net * PE_GROSS; }
 // be better monitored by highlighting them.")
 function peIsBuyout(e){
   return String(e.event_type || '') === 'Full buyout' || String(e.area || '') === 'Full venue';
+}
+
+// Does this booking block the WHOLE venue? Same as a buyout, except when the area
+// says only one side is private: "Full private Scala" of type "Full buyout" leaves
+// the restaurant open, so it must not warn that the full venue is taken.
+function peBlocksVenue(e){
+  return peIsBuyout(e) && !PE_PRIVATE_SIDES[String(e.area || '')];
+}
+// Do two areas take the same space? The same name always does; a half-venue hire
+// also takes every space on its side.
+function peAreasCollide(a, b){
+  if(!a || !b) return false;
+  if(a === b) return true;
+  return (PE_PRIVATE_SIDES[a] || []).indexOf(b) >= 0 || (PE_PRIVATE_SIDES[b] || []).indexOf(a) >= 0;
 }
 
 // ── One booking that is bigger than one row ─────────────────────────────────
@@ -4263,18 +4286,18 @@ function peClashPairs(e){
         // set-up and breakdown included — so it clashes with ANYTHING else booked
         // that date, whatever the times (Francesco: "only Full venue blocks
         // everything").
-        var buyout = peIsBuyout(e) || peIsBuyout(x);
+        var buyout = peBlocksVenue(e) || peBlocksVenue(x);
         if(!buyout){
-          // Otherwise the two must be in the SAME named area AND overlap in time —
+          // Otherwise the two must take the SAME space AND overlap in time —
           // so lunch and dinner in one room, two clients, is NOT a clash (#6).
-          if(!(a.area && b.area && a.area === b.area)) return;
+          if(!peAreasCollide(a.area, b.area)) return;
           if(!peWindowsOverlap(peWindowOf(a.from, a.to), peWindowOf(b.from, b.to))) return;
         }
         // Two rooms overlapping on one night is still ONE thing to tell her about.
         var k = x.id + '|' + a.date;
         if(seen[k]) return;
         seen[k] = 1;
-        pairs.push({ ev:x, date:a.date, area:buyout ? (a.area || b.area) : a.area,
+        pairs.push({ ev:x, date:a.date, area:buyout ? (a.area || b.area) : b.area,
                      mineAlt:a.alt, theirAlt:b.alt, buyout:buyout });
       });
     });
