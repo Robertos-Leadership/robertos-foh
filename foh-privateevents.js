@@ -184,6 +184,21 @@ function peFeeLineHTML(e, amt){
   if(!f) return '';
   return '<br><span class="d">plus 7% DIFC Authority Fee AED '+peMoney(f)+' — total AED '+peMoney(pePayable(e, amt))+'</span>';
 }
+// Tell us, 11 Dec 2026: "not calculating correctly after adding the 7%". The sum was right
+// (245 real till checks, 7-11 Dec: the fee is 1.0606 of the subtotal, never 1.07) but the
+// screen said "7%" next to a number that is not 7% of the price above it. Staff then worked
+// it by hand and typed a different figure. This shows the sum, folded, wherever STAFF read
+// the fee. Never on a guest document.
+function peFeeHowHTML(e, amt){
+  var f = peFeeOn(e, amt);
+  if(!f) return '';
+  var a = Math.round(Number(amt));
+  return '<details class="pe-feehow" style="font-size:11.5px;color:#4F4535;margin:2px 0 4px;line-height:1.5;text-align:left">'+
+    '<summary style="cursor:pointer;color:#6B1F2A;text-decoration:underline">Why AED '+peMoney(f)+' and not 7% of '+peMoney(a)+'?</summary>'+
+    '<div style="margin-top:4px">AED '+peMoney(a)+' already has 10% service and 5% VAT inside. The DIFC fee is 7% of the price <b>before</b> those two:<br>'+
+    peMoney(a)+' ÷ '+PE_MENU_DIV+' = '+peMoney(Math.round(a/PE_MENU_DIV))+', and 7% of that = <b>'+peMoney(f)+'</b>.<br>'+
+    'The till works it out the same way, so this matches the guest’s bill.</div></details>';
+}
 var PE_TIERS = [{n:'Classic',p:10},{n:'Elevated',p:20},{n:'Signature',p:35}];
 // Wizard scaling — there is NO piece cap per guest or per dish (a guest may have
 // 30 pcs of one thing — it's their budget). The only real cap is VARIETY (see
@@ -3716,7 +3731,7 @@ function peRenderEvent(){
             : (!e.guests
                 ? '<span style="color:#B00020;cursor:pointer;text-decoration:underline" onclick="peScrollToField(\'guests\',\'Add the guest count in the facts above\')">▲ Add the guest count above first.</span>'
                 : '<span style="color:#B00020;cursor:pointer;text-decoration:underline" onclick="peScrollToCard(\'food\')">▲ Add the menu or a set food price first — the quoted price comes from it.</span>')))+
-      '</div>';
+      '</div>'+(agBase!=null ? peFeeHowHTML(peMinE(e), agBase) : '');
   }
   h += peFeeIncludedHTML(e, agBase);
   // Payment link (from the Telr portal) — shown signed OR unsigned, because the
@@ -3790,7 +3805,7 @@ function peRenderEvent(){
   }
   // The 7% DIFC Authority Fee goes on top of the menu-price total (from 16 Sep 2026).
   if(t.fee){
-    h += '<div class="pe-tot-row"><span>+ 7% DIFC Authority Fee</span><b>AED '+peMoney(t.fee)+'</b></div>'+
+    h += '<div class="pe-tot-row"><span>+ 7% DIFC Authority Fee</span><b>AED '+peMoney(t.fee)+'</b></div>'+peFeeHowHTML(e, t.total)+
       '<div class="pe-tot-row" style="border-top:1px solid #DCC9B2;margin-top:4px;padding-top:7px"><span>Guest pays</span><b style="color:#400207">AED '+peMoney(t.payable)+'</b></div>';
   } else if(t.total && !t.feeOn){
     h += '<div style="font-size:11px;color:#4F4535;margin-top:4px">All-inclusive — this booking keeps the terms from before 16 Sep 2026 (no 7% fee on top).</div>';
@@ -3840,6 +3855,11 @@ function peRenderEvent(){
   if(peIsConverted(e)){
     var actSet = (e.actual_revenue!=null && e.actual_revenue!=='');
     var actVal = actSet ? Math.max(0, Number(e.actual_revenue)) : null;
+    // What the report counts when this box is left blank — read from peEventValue itself.
+    // It used to print the total BEFORE the 7% fee, and the menu total on a minimum-spend
+    // booking where the report counts the minimum (Tell us, 11 Dec 2026).
+    var blankVal = peEventValue(Object.assign({}, e, {actual_revenue:null}));
+    var blankFee = !!peFeeOn(peMinE(e), peAgBase(e));
     var colMissing = !!(peState.colsOk && peState.colsOk.actual_revenue===false);
     var srSourced = actSet && e.actual_revenue_source==='sevenrooms';
     // 'simphony' = the figure was read off the Simphony check itself (the POS
@@ -3856,15 +3876,15 @@ function peRenderEvent(){
     }
     h += '<div class="pe-card" style="margin-top:12px;border-color:rgba(201,168,76,0.55);background:#FDFBF6">'+
       '<b style="font-size:14px;color:#400207">After the event — real revenue</b>'+
-      '<div style="font-size:11.5px;color:#4F4535;margin:4px 0 9px">More guests showed up, or extra bar / off-menu spend? Put the <b>real final total</b> here — it becomes this event’s revenue in the monthly report. You can also just raise the guest count above. Leave this blank to keep the quoted '+(t.total!=null?'AED '+peMoney(t.total):'amount')+'.</div>'+
+      '<div style="font-size:11.5px;color:#4F4535;margin:4px 0 9px">More guests showed up, or extra bar / off-menu spend? Put the <b>real final total</b> here — it becomes this event’s revenue in the monthly report. You can also just raise the guest count above. Leave this blank to keep the quoted '+(blankVal!=null?'AED '+peMoney(blankVal)+(blankFee?' (with the 7% fee)':''):'amount')+'.</div>'+
       '<div class="pe-lbl">Real total charged (AED)</div>'+
-      '<input class="pe-in" type="number" min="0" step="50" value="'+(actSet?peEsc(actVal):'')+'" placeholder="'+(t.payable!=null?peMoney(t.payable):'quoted total')+'" onchange="peFact(this,\'actual_revenue\',\''+e.id+'\')"'+(ce?'':' disabled')+'>'+
+      '<input class="pe-in" type="number" min="0" step="50" value="'+(actSet?peEsc(actVal):'')+'" placeholder="'+(blankVal!=null?peMoney(blankVal):'quoted total')+'" onchange="peFact(this,\'actual_revenue\',\''+e.id+'\')"'+(ce?'':' disabled')+'>'+
       (ce
         ? '<div style="margin-top:8px"><button class="pe-btn sec sm" onclick="peSrRevenueOffer(\''+e.id+'\')">Pull the check from SevenRooms</button>'+
           '<span style="font-size:11px;color:#5C3D2E;margin-left:8px">the till figure for the night — confirm against Simphony</span></div>'
         : '')+
       (actSet
-        ? '<div style="margin-top:8px;font-size:12.5px;color:#2E6B34">✓ The report counts <b>AED '+peMoney(actVal)+'</b> for this event'+((t.payable!=null && Math.round(actVal)!==Math.round(t.payable))?' <span style="color:#4F4535">(quoted was AED '+peMoney(t.payable)+(t.fee?' with the 7% fee':'')+')</span>':'')+'.</div>'
+        ? '<div style="margin-top:8px;font-size:12.5px;color:#2E6B34">✓ The report counts <b>AED '+peMoney(actVal)+'</b> for this event'+((blankVal!=null && Math.round(actVal)!==Math.round(blankVal))?' <span style="color:#4F4535">(quoted was AED '+peMoney(blankVal)+(blankFee?' with the 7% fee':'')+')</span>':'')+'.</div>'
         : '')+
       (srSourced
         ? '<div style="margin-top:6px;font-size:11.5px;color:#8A2A1A;background:#FBF0D6;border:1px solid #E4CE8E;border-radius:8px;padding:7px 9px">From <b>SevenRooms</b> (POS check) — not yet checked against Simphony. It turns green here once the Simphony check is read, or type the Simphony figure over it.</div>'
@@ -11013,7 +11033,7 @@ function peRenderGuided(){
         '<div style="font-size:12px;color:#4F4535">'+peEsc(g.name||'Booking')+(g.date?' · '+peDLabel(g.date):'')+'</div>'+
         '<div style="font-size:18px;color:#400207;font-weight:600;margin:3px 0">'+(guests?guests+' guests':'—')+' · AED '+peMoney(total)+'</div>'+
         '<div style="font-size:11px;color:#4F4535">'+peEsc(foodLbl)+(bev?' · '+peEsc(bev.name):(g.bevId==='dry'?' · no alcohol — soft drinks & water':''))+
-          (peFeeApplies({event_date:g.date}) ? ' — service charge and VAT included'+(guests?' · plus 7% DIFC Authority Fee AED '+peMoney(peFeeOn({event_date:g.date}, total))+' = AED '+peMoney(pePayable({event_date:g.date}, total)):'') : ' — everything included')+'</div></div>'+
+          (peFeeApplies({event_date:g.date}) ? ' — service charge and VAT included'+(guests?' · plus 7% DIFC Authority Fee AED '+peMoney(peFeeOn({event_date:g.date}, total))+' = AED '+peMoney(pePayable({event_date:g.date}, total)):'') : ' — everything included')+'</div>'+(guests?peFeeHowHTML({event_date:g.date}, total):'')+'</div>'+
         '<div style="font-size:11.5px;color:#2E6B34;margin-bottom:12px">Nothing is sent until you choose below.</div>';
       if(g.email){
         h += '<button class="pe-btn pe-primary" style="width:100%;box-sizing:border-box;padding:13px;margin-bottom:8px" onclick="peGuideFinish(\'send\')"'+(g.busy?' disabled':'')+'>'+(g.busy?'Working…':'Send proposal (they sign online)')+'</button>';
