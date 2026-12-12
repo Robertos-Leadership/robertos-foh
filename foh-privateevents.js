@@ -76,15 +76,14 @@ var PE_STATUS_COL = {
   hold:     {bg:'#E3D3EC', t:'#4A2160', b:'#8A57A6'},
   lost:     {bg:'#EDB9B0', t:'#7E1A0C', b:'#BB3A28'}
 };
-var PE_AREAS = ['Piemonte','Cortile','Restaurant terrace','Scala and Bar','Scala lounge','Scala terrace','Full private restaurant','Full private Scala','Full venue'];
+var PE_AREAS = ['Piemonte','Restaurant terrace','Scala and Bar','Scala lounge','Scala terrace','Full private restaurant','Full private Scala','Full venue'];
 // The two half-venue hires (team request, 11 Dec 2026). Each takes every space on
 // its own side, so it clashes with any of them — not only with its own name.
-// Cortile sits under both: nobody has booked it yet and its side is not confirmed,
-// and a false nudge is better than a silent double-booking.
+// Cortile is a canape menu, not a room (Francesco, 12 Dec 2026), so it left the list.
 // 'Restaurant' is the old saved name, from before the list changed.
 var PE_PRIVATE_SIDES = {
-  'Full private restaurant': ['Piemonte','Restaurant terrace','Restaurant','Cortile'],
-  'Full private Scala':      ['Scala and Bar','Scala lounge','Scala terrace','Cortile']
+  'Full private restaurant': ['Piemonte','Restaurant terrace','Restaurant'],
+  'Full private Scala':      ['Scala and Bar','Scala lounge','Scala terrace']
 };
 var PE_TYPES = ['Gathering','Private gathering','Dinner','Lunch','Reception','Full buyout'];
 // Where a booking came from. Valentina (17 Jul 2026): a promoter's "table of 30,
