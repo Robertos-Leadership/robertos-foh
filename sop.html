@@ -154,6 +154,7 @@ function home(){
   if(me.checker) h += '<div class="card"><div class="eyebrow">Managers</div><h2>Questions and team</h2>' +
     '<button class="item" data-go="check"><span class="m"><span class="a">Check the questions</span><span class="b">' + (me.to_check ? me.to_check + ' of ' + me.docs.length + ' pages still to check. Nobody can sign a page until its questions are checked.' : 'All questions are checked.') + '</span></span><span>&rsaquo;</span></button>' +
     '<button class="item" data-go="board"><span class="m"><span class="a">Who has read what</span><span class="b">Every person, by position</span></span><span>&rsaquo;</span></button>' +
+    '<button class="item" data-go="reset"><span class="m"><span class="a">Reset the SOPs</span><span class="b">Reading, test or both: the team, a position or one person</span></span><span>&rsaquo;</span></button>' +
     '<button class="item" data-go="report"><span class="m"><span class="a">How the team is doing</span><span class="b">Hard pages, who needs a word, by section</span></span><span>&rsaquo;</span></button></div>';
   h += library();
   app.innerHTML = h;
@@ -205,7 +206,7 @@ function libRow(d){
 }
 function wireHome(){
   app.querySelectorAll('[data-doc]').forEach(function(b){ b.onclick = function(){ openDoc(b.dataset.doc); }; });
-  app.querySelectorAll('[data-go]').forEach(function(b){ b.onclick = function(){ if(b.dataset.go === 'check') checkList(); else if(b.dataset.go === 'report') report(); else board(); }; });
+  app.querySelectorAll('[data-go]').forEach(function(b){ b.onclick = function(){ if(b.dataset.go === 'check') checkList(); else if(b.dataset.go === 'report') report(); else if(b.dataset.go === 'reset') board('open'); else board(); }; });
   var q = document.getElementById('q'); if(q){ q.oninput = function(){ S.q = q.value; search(); }; if(S.q) search(); }
 }
 // search: the full text of every page, on the server (the pages are not all on the phone)
@@ -392,12 +393,12 @@ function board(at){
     var signed = ppl.reduce(function(n, p){ return n + p.done; }, 0), need = ppl.reduce(function(n, p){ return n + p.total; }, 0);
     var behind = ppl.filter(function(p){ return p.behind > 0; }).length;
     var h = '<div class="top"><button class="link" id="back">&lsaquo; Back</button><span>Managers</span></div><h1>Who has read what</h1>';
+    h += againCard(r);
     h += '<div class="card"><div class="top"><b style="color:var(--ink);font-size:15px">' + signed + ' of ' + need + ' sign-offs done</b><span>' + ppl.length + ' people</span></div><div class="bar"><i style="width:' + (need ? Math.round(100*signed/need) : 0) + '%"></i></div>' +
       '<div class="hint">' + (behind ? '<b style="color:var(--bad)">' + behind + ' behind</b> on a week that has ended. ' : 'Nobody is behind. ') + 'Started ' + ymdNice(r.start) + '.' + (r.to_check.length ? ' ' + r.to_check.length + ' pages still have questions to check, so nobody can sign them yet.' : '') + '</div>';
     h += '<div class="tw"><table class="list"><tr><th>Name</th><th>Position</th><th class="n">Signed</th><th class="n">Behind</th><th>Last</th></tr>' +
       ppl.map(function(p){ return '<tr><td>' + esc(p.name) + '</td><td>' + esc(p.grp_name) + '</td><td class="n">' + p.done + ' / ' + p.total + (p.again ? '<br><span class="code-sm">' + p.again + ' to read again</span>' : '') + '</td><td class="n"' + (p.behind ? ' style="color:var(--bad);font-weight:700"' : '') + '>' + (p.behind || '–') + '</td><td>' + (p.last ? dmy(p.last) : '–') + '</td></tr>'; }).join('') + '</table></div></div>';
     if(r.hard.length) h += '<div class="card"><div class="eyebrow">Most wrong answers</div>' + r.hard.map(function(x){ return '<div class="top" style="padding:6px 0;border-bottom:1px solid var(--sab)"><span style="color:var(--ink)">' + esc(x.title) + '</span><span>' + x.wrong + ' wrong</span></div>'; }).join('') + '</div>';
-    h += againCard(r);
     h += '<div class="card"><details><summary>Change the start date</summary><p class="hint">Week 1 starts on this date. Each week after opens 7 days later, or earlier for anyone who has finished the week before.</p>' +
       '<input type="text" id="sd" value="' + esc(r.start) + '" placeholder="YYYY-MM-DD"><div id="sdm"></div><button class="btn ghost" id="sds">Save the start date</button></details></div>';
     app.innerHTML = h;
@@ -408,6 +409,7 @@ function board(at){
       if(!/^\d{4}-\d{2}-\d{2}$/.test(v)){ m.innerHTML = '<div class="msg">Write the date as 2026-11-10.</div>'; return; }
       call({ action:'start', start:v, emp:S.emp, jwt:S.jwt }).then(function(x){ m.innerHTML = x.ok ? '<div class="okmsg">&#10003; Saved. Week 1 starts ' + ymdNice(v) + '.</div>' : '<div class="msg">' + esc(say(x.error)) + '</div>'; });
     };
+    if(at === 'open'){ var od = document.querySelector('#again details'); if(od){ od.open = true; document.getElementById('again').scrollIntoView({ block:'start' }); } }
     if(at === 'again'){ var ag = document.getElementById('again'); if(ag) ag.scrollIntoView({ block:'center' }); }
   });
 }
@@ -419,7 +421,7 @@ function againCard(r){
   if(S.againMsg){ h += '<div class="okmsg" role="status">' + S.againMsg + '</div>'; S.againMsg = ''; }
   if(R) h += '<div class="flag"><b>' + (R.read && R.test ? 'Reading and SOPs test' : R.test ? 'SOPs test' : 'Reading') + ' started again ' + dmyt(R.at) + '</b> by ' + esc(R.by) + ': ' + esc(R.names.join(', ')) + '.' +
     '<div id="agu"><button class="link" id="agundo" style="padding:8px 0 0">Undo: count the earlier results again</button></div></div>';
-  h += '<details><summary>Reset the team, a position or one person</summary><p class="hint">Tick who starts again. Open a position to pick people by name. Earlier results are kept on record, and you can undo it.</p>' +
+  h += '<details><summary class="btn" style="display:flex;align-items:center;justify-content:center;text-align:center;list-style:none">Reset the team, a position or one person</summary><p class="hint">Tick who starts again. Open a position to pick people by name. Earlier results are kept on record, and you can undo it.</p>' +
     '<div class="top"><button class="link" id="agall">Tick all staff</button><button class="link" id="agnone">Clear</button></div>' +
     G.map(function(g){
       var sg = g.people.reduce(function(n, p){ return n + p.signed; }, 0);
