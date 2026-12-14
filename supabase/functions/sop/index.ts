@@ -78,16 +78,17 @@ export const minReadMs = (words: number) => Math.min(120000, Math.max(15000, Mat
 // ---- Dubai dates and the weekly roll-out ----------------------------------------------------------------------------
 const dubaiToday = () => new Date(Date.now() + 4 * 3600000).toISOString().slice(0, 10);
 const addDays = (ymd: string, n: number) => { const d = new Date(ymd + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-export function weeksOf(start: string, today: string, rows: { week: number; done: boolean }[]) {
+// `re` = signed, but a manager asked for this one page again: it does not close the week again, open it late or put anyone behind
+export function weeksOf(start: string, today: string, rows: { week: number; done: boolean; re?: boolean }[]) {
   const n = rows.reduce((m, r) => Math.max(m, r.week), 0);
   const out: Row[] = []; let prevDone: boolean = true;
   for (let w = 1; w <= n; w++) {
     const mine = rows.filter((r) => r.week === w);
     const opens = addDays(start, 7 * (w - 1)), due = addDays(start, 7 * w - 1);
     const open: boolean = today >= opens || prevDone;              // a week opens on its date, or early once the one before is done
-    const done = mine.filter((r) => r.done).length;
-    out.push({ n: w, opens, due, open, done, total: mine.length, late: open && today > due && done < mine.length });
-    prevDone = prevDone && done === mine.length && open;
+    const done = mine.filter((r) => r.done).length, re = mine.filter((r) => !r.done && r.re).length;
+    out.push({ n: w, opens, due, open, done, re, total: mine.length, late: open && today > due && done + re < mine.length });
+    prevDone = prevDone && done + re === mine.length && open;
   }
   return out;
 }
@@ -97,13 +98,16 @@ export function weeksOf(start: string, today: string, rows: { week: number; done
 // Reading: a key (a position, or "p:" + the staff row id) gets a `from` moment; only a signature after it counts, and the
 // weeks start again that day. Kept in sop_settings key `rounds`:
 //   { groups: { key: { from, start, by } }, log: [{ at, by, grps: keys, names, prev, read, test, tries: ids, undone_at? }] }.
+// Chosen pages only (14 Dec 2026, Alessandro): the same, for the pages a manager picks. They are kept beside the groups, as
+//   pages: { key: { code: { from, by } } }, and the log line has `pages` (codes) and `prev_pages`. The weeks and the test stay.
 // Test: finished tries move from topic "sops" to "sops_old" in learn_attempts, and the round keeps their ids. Every reader
 // of the test asks for topic "sops", so Learning and the monthly score see a person who has not taken it; Undo moves
 // exactly those tries back. learn_attempts.topic must exist in learn_topics; learning.html leaves "sops_old" off the list.
 export type Round = { from: string; start: string; by: string };
-export type Rounds = { groups: Record<string, Round>; log: Row[] };
-export const asRounds = (v: any): Rounds => ({ groups: v && typeof v.groups === "object" && v.groups ? v.groups : {}, log: v && Array.isArray(v.log) ? v.log : [] });
-export const inRound = (r: Round | null | undefined, signedAt: unknown) => !r || new Date(String(signedAt)).getTime() >= new Date(r.from).getTime();
+export type PageRounds = Record<string, Record<string, { from: string; by: string }>>;
+export type Rounds = { groups: Record<string, Round>; pages: PageRounds; log: Row[] };
+export const asRounds = (v: any): Rounds => ({ groups: v && typeof v.groups === "object" && v.groups ? v.groups : {}, pages: v && typeof v.pages === "object" && v.pages ? v.pages : {}, log: v && Array.isArray(v.log) ? v.log : [] });
+export const inRound = (r: { from: string } | null | undefined, signedAt: unknown) => !r || new Date(String(signedAt)).getTime() >= new Date(r.from).getTime();
 export const lastRound = (r: Rounds): Row | null => r.log.filter((x) => !x.undone_at).pop() || null;
 // the round that applies to one person: their position's or their own, whichever started later
 export function roundOf(r: Rounds, grp: string | null, sid: unknown): Round | null {
@@ -111,16 +115,33 @@ export function roundOf(r: Rounds, grp: string | null, sid: unknown): Round | nu
   if (!a || !b) return a || b || null;
   return new Date(b.from).getTime() > new Date(a.from).getTime() ? b : a;
 }
+// the same for one page a manager asked for again, by its code
+export function pageRoundOf(r: Rounds, grp: string | null, sid: unknown, code: string): { from: string } | null {
+  const a = grp ? (r.pages[grp] || {})[code] : null, b = grp && sid ? (r.pages["p:" + sid] || {})[code] : null;
+  if (!a || !b) return a || b || null;
+  return new Date(b.from).getTime() > new Date(a.from).getTime() ? b : a;
+}
+export function startPages(r: Rounds, keys: string[], codes: string[], by: string, at: string, more: Row): Rounds {
+  const pages = { ...r.pages }, prev: Row = {};
+  keys.forEach((g) => { const was = pages[g] || {}; prev[g] = {}; pages[g] = { ...was }; codes.forEach((c) => { prev[g][c] = was[c] || null; pages[g][c] = { from: at, by }; }); });
+  return { groups: r.groups, pages, log: [...r.log, { at, by, grps: keys, prev: {}, pages: codes, prev_pages: prev, read: true, test: false, ...more }] };
+}
 export function startRound(r: Rounds, keys: string[], by: string, at: string, start: string, more: Row = { read: true, test: false }): Rounds {
   const groups = { ...r.groups }, prev: Row = {};
   if (more.read) keys.forEach((g) => { prev[g] = groups[g] || null; groups[g] = { from: at, start, by }; });
-  return { groups, log: [...r.log, { at, by, grps: keys, prev, ...more }] };
+  return { groups, pages: r.pages, log: [...r.log, { at, by, grps: keys, prev, ...more }] };
 }
 export function undoRound(r: Rounds, by: string, at: string): Rounds | null {
   const l = lastRound(r); if (!l) return null;
   const groups = { ...r.groups };
   Object.keys(l.prev || {}).forEach((g) => { const p = l.prev[g]; if (p) groups[g] = p; else delete groups[g]; });
-  return { groups, log: r.log.map((x) => (x === l ? { ...x, undone_at: at, undone_by: by } : x)) };
+  const pages = { ...r.pages };
+  Object.keys(l.prev_pages || {}).forEach((g) => {
+    const now = { ...(pages[g] || {}) }, was = l.prev_pages[g];
+    Object.keys(was).forEach((c) => { if (was[c]) now[c] = was[c]; else delete now[c]; });
+    if (Object.keys(now).length) pages[g] = now; else delete pages[g];
+  });
+  return { groups, pages, log: r.log.map((x) => (x === l ? { ...x, undone_at: at, undone_by: by } : x)) };
 }
 
 // every row of a table, oldest first: a plain select stops at 1,000 rows without saying so
@@ -216,11 +237,11 @@ Deno.serve(async (req) => {
       const signs: Record<string, Row> = {}; (sg.data || []).forEach((s: Row) => { if (!signs[s.code]) signs[s.code] = s; });
       const tasks = (mp.data || []).filter((m: Row) => docOf(m.code)).map((m: Row) => {
         const d = docOf(m.code)!, s = signs[m.code];
-        const now = !!s && inRound(rnd, s.signed_at);
-        const state = !s ? "todo" : s.ver === d.ver && now ? "done" : "again";
-        return { code: m.code, week: m.week, state, why: state !== "again" ? null : s.ver !== d.ver ? "changed" : "round", signed_at: s ? s.signed_at : null };
+        const now = !!s && inRound(rnd, s.signed_at), page = !s || inRound(pageRoundOf(ROUNDS, grp, person.sid, m.code), s.signed_at);
+        const state = !s ? "todo" : s.ver === d.ver && now && page ? "done" : "again";
+        return { code: m.code, week: m.week, state, why: state !== "again" ? null : s.ver !== d.ver ? "changed" : now ? "page" : "round", signed_at: s ? s.signed_at : null };
       });
-      const weeks = weeksOf(rnd ? rnd.start : START, today, tasks.map((t: Row) => ({ week: t.week, done: t.state === "done" })));
+      const weeks = weeksOf(rnd ? rnd.start : START, today, tasks.map((t: Row) => ({ week: t.week, done: t.state === "done", re: t.why === "page" })));
       const extra = Object.keys(signs).filter((c) => !tasks.some((t: Row) => t.code === c)).map((c) => {
         const d = docOf(c); return d ? { code: c, state: signs[c].ver === d.ver ? "done" : "again", signed_at: signs[c].signed_at } : null;
       }).filter(Boolean);
@@ -252,7 +273,7 @@ Deno.serve(async (req) => {
         const last = s.data && s.data[0];
         // a page on this person's own list, signed before they were asked to read again, has to be signed again
         const g = grpFor(st.emp, st.section, st.role), rnd = roundOf(ROUNDS, g, st.sid);
-        let old = !!last && !inRound(rnd, last.signed_at);
+        let old = !!last && !(inRound(rnd, last.signed_at) && inRound(pageRoundOf(ROUNDS, g, st.sid, d.code), last.signed_at));
         if (old) { const on = await db.from("sop_map").select("code").eq("grp", g!).eq("code", d.code).limit(1); old = !!(on.data && on.data[0]); }
         out.signed = last ? { at: last.signed_at, current: last.ver === d.ver && !old, round: last.ver === d.ver && old } : null;
         // the two questions, options shuffled, no answer and no hint
@@ -337,11 +358,11 @@ Deno.serve(async (req) => {
         const grp = grpFor(p.emp_id, String(p.section ?? ""), String(p.role ?? "")); if (!grp) return null;
         const rnd = roundOf(ROUNDS, grp, p.id);
         const mine = (map.data || []).filter((m: Row) => m.grp === grp && verOf[m.code]);
-        const rows = mine.map((m: Row) => { const s = last[String(p.emp_id) + "|" + m.code]; const done = !!s && s.ver === verOf[m.code] && inRound(rnd, s.signed_at); return { week: m.week, done, again: !!s && !done }; });
+        const rows = mine.map((m: Row) => { const s = last[String(p.emp_id) + "|" + m.code]; const ok = !!s && s.ver === verOf[m.code] && inRound(rnd, s.signed_at), done = ok && inRound(pageRoundOf(ROUNDS, grp, p.id, m.code), s.signed_at); return { code: m.code, week: m.week, done, re: ok && !done, again: !!s && !done }; });
         const weeks = weeksOf(rnd ? rnd.start : START, today, rows);
-        const dueNow = weeks.filter((w) => w.open && today > w.due).reduce((n, w) => n + (w.total - w.done), 0);
+        const dueNow = weeks.filter((w) => w.open && today > w.due).reduce((n, w) => n + (w.total - w.done - w.re), 0);
         const lastAt = Object.keys(last).filter((k) => k.startsWith(String(p.emp_id) + "|")).map((k) => last[k].signed_at).sort().pop() || null;
-        return { sid: String(p.id), test: passed.some((t) => t.passed && same(t.emp_id, String(p.emp_id))), name: p.name, role: p.role, emp: String(p.emp_id), grp, grp_name: GRP_NAME[grp], done: rows.filter((r) => r.done).length, again: rows.filter((r) => r.again).length, total: rows.length, behind: dueNow, last: lastAt, off: p.in_schedule === false };
+        return { sid: String(p.id), on: rows.filter((r) => r.done).map((r) => r.code), has: rows.map((r) => r.code), test: passed.some((t) => t.passed && same(t.emp_id, String(p.emp_id))), name: p.name, role: p.role, emp: String(p.emp_id), grp, grp_name: GRP_NAME[grp], done: rows.filter((r) => r.done).length, again: rows.filter((r) => r.again).length, total: rows.length, behind: dueNow, last: lastAt, off: p.in_schedule === false };
       }).filter(Boolean) as Row[];
       const people = everyone.filter((p) => !p.off);
       const T = await allRows(db, "sop_tries", "emp_id,code,ok,at,picks,oks", "at");
@@ -425,15 +446,26 @@ Deno.serve(async (req) => {
       } catch (e) { report = null; console.error("sop report", e); }
       // the positions and people for "Start again": everyone with a list, also active people who are not on the rota.
       // A person is named by their staff row, never by their Employee ID.
-      const groups = Object.keys(GRP_NAME).map((g) => { const ps = everyone.filter((p) => p.grp === g); return { grp: g, name: GRP_NAME[g], people: ps.map((p) => ({ key: "p:" + p.sid, name: p.name, signed: p.done, test: p.test })) }; }).filter((g) => g.people.length > 0);
-      people.forEach((p) => { delete p.emp; delete p.off; delete p.sid; delete p.test; });
+      // the pages to choose from, hardest first (people who did not pass first time); a person's signed pages (`on`) and
+      // own list (`has`) are places in this list
+      const hardOf: Record<string, Row> = {}; ((report && report.pages) || []).forEach((p: Row) => (hardOf[p.code] = p));
+      const onList = new Set((map.data || []).map((m: Row) => m.code));
+      const pick = DOCS.filter((d) => onList.has(d.code)).map((d) => ({ code: d.code, title: d.title, folder: d.folder, ready: d.q_status === "checked", bad: hardOf[d.code]?.not_first || 0, of: hardOf[d.code]?.people || 0 }))
+        .sort((x, y) => y.bad - x.bad || String(x.title).localeCompare(String(y.title)));
+      const at: Record<string, number> = {}; pick.forEach((d, i) => (at[d.code] = i));
+      const groups = Object.keys(GRP_NAME).map((g) => { const ps = everyone.filter((p) => p.grp === g); return { grp: g, name: GRP_NAME[g], people: ps.map((p) => ({ key: "p:" + p.sid, name: p.name, signed: p.done, on: p.on.map((c: string) => at[c]), has: p.has.map((c: string) => at[c]), test: p.test })) }; }).filter((g) => g.people.length > 0);
+      people.forEach((p) => { delete p.emp; delete p.off; delete p.sid; delete p.test; delete p.on; delete p.has; });
       const lr = lastRound(ROUNDS);
-      return json({ ok: true, start: START, today, people, groups, round: lr ? { at: lr.at, by: lr.by, read: lr.read !== false, test: !!lr.test, names: lr.names || (lr.grps as string[]).map((g) => GRP_NAME[g] || g) } : null, to_check: DOCS.filter((d) => d.q_status !== "checked").map((d) => d.code), hard: Object.keys(miss).sort((a, b) => miss[b] - miss[a]).slice(0, 8).map((c) => ({ code: c, title: docOf(c)?.title, wrong: miss[c] })), report });
+      return json({ ok: true, start: START, today, people, groups, pick, round: lr ? { pages: Array.isArray(lr.pages) ? lr.pages.map((c: string) => docOf(c)?.title || c) : null, at: lr.at, by: lr.by, read: lr.read !== false, test: !!lr.test, names: lr.names || (lr.grps as string[]).map((g) => GRP_NAME[g] || g) } : null, to_check: DOCS.filter((d) => d.q_status !== "checked").map((d) => d.code), hard: Object.keys(miss).sort((a, b) => miss[b] - miss[a]).slice(0, 8).map((c) => ({ code: c, title: docOf(c)?.title, wrong: miss[c] })), report });
     }
     // without the saved readings in hand, saving would wipe their log
     if (["again", "again_undo", "start"].includes(action) && setQ.error) return json({ ok: false, error: "save" });
     if (action === "again") {
-      const read = b.read !== false, test = !!b.test;
+      // `pages` = only these pages are read and signed again; the rest of the reading and the test are left as they are
+      const some = Array.isArray(b.pages), codes: string[] = some ? [...new Set((b.pages as unknown[]).map(String))].filter((c) => docOf(c)) : [];
+      if (some && !codes.length) return json({ ok: false, error: "no_page" });
+      if (codes.some((c) => docOf(c)!.q_status !== "checked")) return json({ ok: false, error: "page_draft" });   // nobody could sign it
+      const read = some || b.read !== false, test = !some && !!b.test;
       if (!read && !test) return json({ ok: false, error: "no_what" });
       const sf = await db.from("foh_staff").select("id,name,emp_id,role,section,end_date").eq("active", true);
       if (sf.error) return json({ ok: false, error: "save" });
@@ -441,10 +473,16 @@ Deno.serve(async (req) => {
       const keys = [...new Set((Array.isArray(b.grps) ? b.grps : []).map(String))].filter((k) => (GRP_NAME[k] && all.some((p) => p.grp === k)) || all.some((p) => p.key === k));
       if (!keys.length) return json({ ok: false, error: "no_grp" });
       const l = lastRound(ROUNDS);   // a double tap, or two managers at once, starts it once
-      if (l && Date.now() - new Date(l.at).getTime() < 60000 && (l.read !== false) === read && !!l.test === test && keys.length === l.grps.length && keys.every((k) => l.grps.includes(k))) return json({ ok: true, at: l.at, same: true });
+      if (l && Date.now() - new Date(l.at).getTime() < 60000 && (l.read !== false) === read && !!l.test === test && [...(l.pages || [])].sort().join() === [...codes].sort().join() && keys.length === l.grps.length && keys.every((k) => l.grps.includes(k))) return json({ ok: true, at: l.at, same: true });
       const at = new Date().toISOString();
       const who = all.filter((p) => keys.includes(p.grp!) || keys.includes(p.key));
       const names = keys.map((k) => GRP_NAME[k] || all.find((p) => p.key === k)!.name);
+      if (some) {
+        const mp = await db.from("sop_map").select("grp,code").in("code", codes); if (mp.error) return json({ ok: false, error: "save" });
+        const hit = who.filter((p) => (mp.data || []).some((m: Row) => m.grp === p.grp));
+        if (!hit.length) return json({ ok: false, error: "page_nobody" });   // none of these people has the page on their list
+        return json(await saveRounds(startPages(ROUNDS, keys, codes, String(checker), at, { names })) ? { ok: true, at, people: hit.length, pages: codes.length } : { ok: false, error: "save" });
+      }
       const tries = test ? (await sopTries()).filter((t) => who.some((p) => same(t.emp_id, p.emp))).map((t) => String(t.id)) : [];
       if (tries.length && !(await oldTopic())) return json({ ok: false, error: "save" });
       // saved first, with the ids, so a stop half way can always be undone; if the tries cannot move, all of it goes back
