@@ -169,7 +169,7 @@ function home(){
   if(S.err) h += '<div class="msg" role="alert">' + esc(S.err) + '</div>'; S.err = '';
   if(me.manager) h += '<button class="btn" id="board">Who has passed what</button>';
   if(me.staff){
-    var req = me.topics.filter(function(t){ return t.required; }), opt = me.topics.filter(function(t){ return !t.required; });
+    var req = me.topics.filter(function(t){ return t.required; }), opt = me.topics.filter(function(t){ return !t.required && t.key !== 'sops_old'; });   // sops_old = results set aside by "Start again" in SOPs & policies
     var todo = req.filter(function(t){ return t.open && t.state !== 'passed'; }).length;
     h += '<div class="card"><div class="eyebrow">You must pass</div>' +
       (req.length ? (todo ? '<p class="hint">' + todo + ' still to do.</p>' : req.some(function(t){ return t.open; }) ? '<p class="hint good">You are up to date.</p>' : '<p class="hint">Nothing is open yet. These topics are waiting to be checked.</p>') : '<p class="hint">Your manager has not given you a test yet. You can still take any test below.</p>') +

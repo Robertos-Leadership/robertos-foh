@@ -62,6 +62,9 @@ table.list td.n,table.list th.n{text-align:right;font-variant-numeric:tabular-nu
 .qe{border:1px solid var(--sab);padding:10px;margin-top:10px;background:var(--paper)}
 .qe label{display:block;font-size:12px;color:var(--muted);margin-top:8px}
 .code-sm{font-size:11px;color:var(--muted);letter-spacing:.06em}
+/* managers: start again from zero (14 Dec 2026) */
+.agl{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--sab);font-size:15px;color:var(--ink)}
+.agl label{flex:1;min-width:0;display:flex;gap:10px;align-items:center;cursor:pointer}.agp{padding-left:30px}.agl input{flex:none;width:20px;height:20px;margin:0;accent-color:var(--vino)}.agl .m{flex:1;min-width:0}.agl .v{flex:none;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
 /* managers: how the team is doing (16 Nov 2026) */
 .rp{margin:0;border-bottom:1px solid var(--sab)}
 .rp>summary,.rrow{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:10px 0;color:var(--ink);font-size:15px;list-style:none}
@@ -98,7 +101,8 @@ function say(e){
   return ({ no_emp:'That Employee ID is not on the FOH staff list.', net:'No connection. Nothing was lost; try again.', no_doc:'That page is not available to you.',
     not_ready:'The questions for this page are still being checked by the managers.', changed:'This page was just updated. Open it again to read the new version.',
     id_mismatch:'That is not the Employee ID you opened the page with.', staff_only:'Only team members on the staff list sign. Managers see the team below.',
-    not_checker:'Only a manager can do that.', bad_questions:'Each question needs the question, the right answer and three different wrong answers.', save:'It did not save. Try again.' })[e] || 'Something went wrong. Try again.';
+    not_checker:'Only a manager can do that.', bad_questions:'Each question needs the question, the right answer and three different wrong answers.', save:'It did not save. Try again.',
+    no_grp:'Choose at least one person.', no_what:'Choose what starts again: the reading, the SOPs test, or both.', moved:'Someone changed this a moment ago. Open this screen again to see it.' })[e] || 'Something went wrong. Try again.';
 }
 function dmy(iso){ return new Date(iso).toLocaleDateString('en-GB', { day:'numeric', month:'short', timeZone:'Asia/Dubai' }); }
 function dmyt(iso){ return new Date(iso).toLocaleString('en-GB', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit', timeZone:'Asia/Dubai' }); }
@@ -163,7 +167,8 @@ function myList(me){
   var cur = weeks.filter(function(w){ return w.open && w.done < w.total; })[0] || null;
   var h = '<div class="card"><div class="eyebrow">' + esc(me.grp_name) + '</div>';
   h += '<div class="top" style="margin-top:4px"><b style="color:var(--ink);font-size:15px">' + done + ' of ' + total + ' signed</b><span>' + weeks.length + ' weeks</span></div><div class="bar"><i style="width:' + (total ? Math.round(100*done/total) : 0) + '%"></i></div>';
-  var again = tasks.filter(function(t){ return t.state === 'again'; });
+  var again = tasks.filter(function(t){ return t.state === 'again' && t.why !== 'round'; });
+  if(me.round && done < total) h += '<div class="flag"><b>You are asked to read the SOPs again, from ' + dmy(me.round.from) + '.</b> Read each page and sign it again. What you signed before is kept.</div>';
   if(again.length) h += '<div class="flag"><b>' + again.length + ' page' + (again.length>1?'s':'') + ' changed.</b> Read ' + (again.length>1?'them':'it') + ' again and sign.</div>';
   if(!cur && done === total) h += '<div class="okmsg">&#10003; All done. Thank you.</div>';
   weeks.forEach(function(w){
@@ -287,7 +292,7 @@ function act(){
     S.timer = setInterval(function(){ var l = (d.min_read_ms || 0) - (Date.now() - S.openedAt); if(l <= 0){ act(); } else { var c = document.getElementById('cd'); if(c) c.textContent = mmss(l); } }, 500);
     return;
   }
-  var h = '<div class="card"><div class="eyebrow">Two questions</div><h2>' + (d.signed && !d.signed.current ? 'This page changed. Check you know it' : 'Check you know it') + '</h2>';
+  var h = '<div class="card"><div class="eyebrow">Two questions</div><h2>' + (d.signed && !d.signed.current && !d.signed.round ? 'This page changed. Check you know it' : 'Check you know it') + '</h2>';
   (d.questions || []).forEach(function(q, qi){
     var wrong = S.lastWrong && S.lastWrong.right && S.lastWrong.right[qi] === false;
     h += '<div class="q' + (wrong ? ' wrong' : '') + '"><div class="t">' + (qi+1) + '. ' + esc(q.q) + '</div>' +
@@ -378,7 +383,7 @@ function checkList(){
   document.getElementById('back').onclick = home;
   app.querySelectorAll('[data-doc]').forEach(function(b){ b.onclick = function(){ openDoc(b.dataset.doc); }; });
 }
-function board(){
+function board(at){
   stopTimer(); window.scrollTo(0,0);
   app.innerHTML = '<div class="card"><div class="hint">Loading the team…</div></div>';
   call({ action:'board', emp:S.emp, jwt:S.jwt }).then(function(r){
@@ -392,16 +397,87 @@ function board(){
     h += '<div class="tw"><table class="list"><tr><th>Name</th><th>Position</th><th class="n">Signed</th><th class="n">Behind</th><th>Last</th></tr>' +
       ppl.map(function(p){ return '<tr><td>' + esc(p.name) + '</td><td>' + esc(p.grp_name) + '</td><td class="n">' + p.done + ' / ' + p.total + (p.again ? '<br><span class="code-sm">' + p.again + ' to read again</span>' : '') + '</td><td class="n"' + (p.behind ? ' style="color:var(--bad);font-weight:700"' : '') + '>' + (p.behind || '–') + '</td><td>' + (p.last ? dmy(p.last) : '–') + '</td></tr>'; }).join('') + '</table></div></div>';
     if(r.hard.length) h += '<div class="card"><div class="eyebrow">Most wrong answers</div>' + r.hard.map(function(x){ return '<div class="top" style="padding:6px 0;border-bottom:1px solid var(--sab)"><span style="color:var(--ink)">' + esc(x.title) + '</span><span>' + x.wrong + ' wrong</span></div>'; }).join('') + '</div>';
+    h += againCard(r);
     h += '<div class="card"><details><summary>Change the start date</summary><p class="hint">Week 1 starts on this date. Each week after opens 7 days later, or earlier for anyone who has finished the week before.</p>' +
       '<input type="text" id="sd" value="' + esc(r.start) + '" placeholder="YYYY-MM-DD"><div id="sdm"></div><button class="btn ghost" id="sds">Save the start date</button></details></div>';
     app.innerHTML = h;
-    document.getElementById('back').onclick = home;
+    document.getElementById('back').onclick = function(){ if(S.stale){ S.stale = false; signIn(S.emp); } else home(); };   // a new reading can change the manager's own list
+    wireAgain(r);
     document.getElementById('sds').onclick = function(){
       var v = document.getElementById('sd').value.trim(), m = document.getElementById('sdm');
       if(!/^\d{4}-\d{2}-\d{2}$/.test(v)){ m.innerHTML = '<div class="msg">Write the date as 2026-11-10.</div>'; return; }
       call({ action:'start', start:v, emp:S.emp, jwt:S.jwt }).then(function(x){ m.innerHTML = x.ok ? '<div class="okmsg">&#10003; Saved. Week 1 starts ' + ymdNice(v) + '.</div>' : '<div class="msg">' + esc(say(x.error)) + '</div>'; });
     };
+    if(at === 'again'){ var ag = document.getElementById('again'); if(ag) ag.scrollIntoView({ block:'center' }); }
   });
+}
+/* Start again (14 Dec 2026, Alessandro): everyone, a position or chosen people; the reading, the SOPs test, or both.
+   Nothing is deleted: what was signed or passed before stops counting, and Undo makes it count again. */
+function againCard(r){
+  var G = r.groups || [], R = r.round; if(!G.length) return '';
+  var h = '<div class="card" id="again"><div class="eyebrow">Start again from zero</div>';
+  if(S.againMsg){ h += '<div class="okmsg" role="status">' + S.againMsg + '</div>'; S.againMsg = ''; }
+  if(R) h += '<div class="flag"><b>' + (R.read && R.test ? 'Reading and SOPs test' : R.test ? 'SOPs test' : 'Reading') + ' started again ' + dmyt(R.at) + '</b> by ' + esc(R.by) + ': ' + esc(R.names.join(', ')) + '.' +
+    '<div id="agu"><button class="link" id="agundo" style="padding:8px 0 0">Undo: count the earlier results again</button></div></div>';
+  h += '<details><summary>Reset the team, a position or one person</summary><p class="hint">Tick who starts again. Open a position to pick people by name. Earlier results are kept on record, and you can undo it.</p>' +
+    '<div class="top"><button class="link" id="agall">Tick all staff</button><button class="link" id="agnone">Clear</button></div>' +
+    G.map(function(g){
+      var sg = g.people.reduce(function(n, p){ return n + p.signed; }, 0);
+      return '<div class="agl"><label><input type="checkbox" data-ag="' + esc(g.grp) + '"><span class="m">' + esc(g.name) + '</span></label><button class="link" data-agx="' + esc(g.grp) + '" aria-expanded="false">' + g.people.length + (g.people.length === 1 ? ' person' : ' people') + ' <span aria-hidden="true">&#9662;</span></button></div>' +
+        '<div class="agp" data-agg="' + esc(g.grp) + '" hidden>' + g.people.map(function(p){ return '<div class="agl"><label><input type="checkbox" data-agk="' + esc(p.key) + '"><span class="m">' + esc(p.name) + '</span></label><span class="v">' + p.signed + ' signed' + (p.test ? ' &middot; test passed' : '') + '</span></div>'; }).join('') + '</div>'; }).join('') +
+    '<div class="eyebrow" style="margin-top:16px">What starts again</div>' +
+    '<div class="agl"><label><input type="checkbox" id="agread" checked><span class="m">Reading and signatures</span></label></div>' +
+    '<div class="agl"><label><input type="checkbox" id="agtest" checked><span class="m">SOPs test result (in Learning)</span></label></div>' +
+    '<div id="agm"></div><div id="agb"></div></details></div>';
+  return h;
+}
+function wireAgain(r){
+  var box = document.getElementById('agb'), m = document.getElementById('agm'), sure = false, G = r.groups || [];
+  if(box){
+    var pc = function(k){ return app.querySelector('[data-agk="' + k + '"]'); }, gc = function(g){ return app.querySelector('[data-ag="' + g + '"]'); };
+    var read = document.getElementById('agread'), test = document.getElementById('agtest');
+    var ticked = function(){ var o = []; G.forEach(function(g){ g.people.forEach(function(p){ if(pc(p.key).checked) o.push(p); }); }); return o; };
+    // a fully ticked position goes as the position, otherwise person by person
+    var keys = function(){ var o = []; G.forEach(function(g){ var on = g.people.filter(function(p){ return pc(p.key).checked; }); if(on.length === g.people.length) o.push(g.grp); else on.forEach(function(p){ o.push(p.key); }); }); return o; };
+    var draw = function(){
+      G.forEach(function(g){ var n = g.people.filter(function(p){ return pc(p.key).checked; }).length, c = gc(g.grp); c.checked = n === g.people.length; c.indeterminate = n > 0 && n < g.people.length; });
+      var P = ticked(), sg = P.reduce(function(n, p){ return n + p.signed; }, 0), tp = P.filter(function(p){ return p.test; }).length, can = P.length && (read.checked || test.checked);
+      var who = P.length === 1 ? esc(P[0].name) : P.length + ' people';
+      if(!sure || !can){ sure = false; box.innerHTML = '<button class="btn" id="ag1"' + (can ? '' : ' disabled') + '>' + (!P.length ? 'Choose who starts again' : !can ? 'Choose what starts again' : 'Reset ' + who) + '</button>'; }
+      else box.innerHTML = '<div class="flag"><b>Reset ' + who + '?</b>' + (read.checked ? ' Every page has to be read and signed again: ' + sg + (sg === 1 ? ' signature stops' : ' signatures stop') + ' counting.' : '') + (test.checked ? ' The SOPs test has to be taken again: ' + tp + (tp === 1 ? ' pass stops' : ' passes stop') + ' counting.' : '') + '</div><button class="btn" id="ag2">Yes, reset now</button><button class="btn ghost" id="ag0">Cancel</button>';
+      var a = document.getElementById('ag1'), y = document.getElementById('ag2'), n = document.getElementById('ag0');
+      if(a) a.onclick = function(){ sure = true; draw(); };
+      if(n) n.onclick = function(){ sure = false; draw(); };
+      if(y) y.onclick = function(){
+        y.disabled = true; y.textContent = 'Resetting…';
+        call({ action:'again', grps:keys(), read:read.checked, test:test.checked, emp:S.emp, jwt:S.jwt }).then(function(x){
+          if(!x.ok){ sure = false; draw(); m.innerHTML = '<div class="msg" role="alert">' + esc(say(x.error)) + '</div>'; return; }
+          S.stale = true; S.againMsg = '&#10003; Done. ' + who + (P.length === 1 ? ' starts' : ' start') + ' again from zero.'; board('again');
+        });
+      };
+    };
+    var change = function(){ sure = false; m.innerHTML = ''; draw(); };
+    var setG = function(g, on){ g.people.forEach(function(p){ pc(p.key).checked = on; }); };
+    G.forEach(function(g){
+      gc(g.grp).onchange = function(){ setG(g, this.checked); change(); };
+      g.people.forEach(function(p){ pc(p.key).onchange = change; });
+      var x = app.querySelector('[data-agx="' + g.grp + '"]'); x.onclick = function(){ var d = app.querySelector('[data-agg="' + g.grp + '"]'); d.hidden = !d.hidden; x.setAttribute('aria-expanded', String(!d.hidden)); };
+    });
+    read.onchange = test.onchange = change;
+    document.getElementById('agall').onclick = function(){ G.forEach(function(g){ setG(g, g.grp !== 'manager'); }); change(); };
+    document.getElementById('agnone').onclick = function(){ G.forEach(function(g){ setG(g, false); }); change(); };
+    draw();
+  }
+  var u = document.getElementById('agundo'); if(u) u.onclick = function(){
+    var b = document.getElementById('agu');
+    b.innerHTML = '<div style="margin-top:8px">The earlier results count again. Anything signed or passed since then stays.</div><button class="btn" id="agu1">Yes, undo it</button><button class="btn ghost" id="agu0">Keep the reset</button>';
+    document.getElementById('agu0').onclick = function(){ board('again'); };
+    document.getElementById('agu1').onclick = function(){ this.disabled = true;
+      call({ action:'again_undo', at:r.round.at, emp:S.emp, jwt:S.jwt }).then(function(x){
+        if(!x.ok){ b.innerHTML = '<div class="msg" role="alert">' + esc(say(x.error)) + '</div>'; return; }
+        S.stale = true; S.againMsg = '&#10003; Undone. The earlier results count again.'; board('again');
+      }); };
+  };
 }
 /* How the team is doing (16 Nov 2026). Counts PEOPLE, not tries: one person failing 20 times is one person.
    Every number comes from the `sop` function's board answer; nothing is worked out from a fixed list here. */
