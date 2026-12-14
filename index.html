@@ -420,6 +420,32 @@ if ('serviceWorker' in navigator) {
             <div class="module-stat" id="hubstat-modanight"></div>
           </div>
         </div>
+        <!-- Cotoletta Night + Sunday Social (14 Dec 2026, Alessandro Longhi): foh-actnights.js,
+             same permission as Moda Night. -->
+        <div class="module-card" id="mod-card-cotoletta" onclick="enterApp('cotoletta')" style="--acc:#B5651D; display:none;">
+          <div class="module-band">
+            <span class="module-ico"><span class="module-mono">C</span></span>
+            <div class="module-name">Cotoletta Night</div>
+            <span class="module-new" id="mod-new-cotoletta" style="display:none;">NEW</span>
+          </div>
+          <div class="module-accent"></div>
+          <div class="module-body">
+            <div class="module-desc">Every Monday &mdash; how many were served, paid or comped, and the potatoes guests chose.</div>
+            <div class="module-stat" id="hubstat-cotoletta"></div>
+          </div>
+        </div>
+        <div class="module-card" id="mod-card-sundaysocial" onclick="enterApp('sundaysocial')" style="--acc:#4F6B4A; display:none;">
+          <div class="module-band">
+            <span class="module-ico"><span class="module-mono">S</span></span>
+            <div class="module-name">Sunday Social</div>
+            <span class="module-new" id="mod-new-sundaysocial" style="display:none;">NEW</span>
+          </div>
+          <div class="module-accent"></div>
+          <div class="module-body">
+            <div class="module-desc">Every Sunday &mdash; packages served, paid or comped, and what guests had.</div>
+            <div class="module-stat" id="hubstat-sundaysocial"></div>
+          </div>
+        </div>
         <div class="module-card" id="mod-card-events" onclick="enterApp('events')" style="--acc:#E85D24;">
           <div class="module-band">
             <span class="module-ico"><span class="module-mono">A</span></span>
@@ -595,14 +621,14 @@ if ('serviceWorker' in navigator) {
      Loaded here, not with the foh-*.js at the foot of the body, because the
      inline Admin code below READS it rather than just calling into it. -->
 <script src="foh-rounds.js?v=20261022apadm"></script>
-<script src="foh-core.js?v=20261214clock"></script>
+<script src="foh-core.js?v=20261214nights"></script>
 <script src="foh-bible.js?v=20261116pick"></script>
 <script src="foh-learning.js?v=202612141115"></script>
 <script src="foh-incentives.js?v=20261207inc"></script>
 <script src="foh-sop.js?v=202612141251"></script>
 <script src="foh-tcal.js?v=202611301200"></script>
 <script src="foh-sched-xlsx.js?v=20261023duty"></script>
-<script src="foh-events.js?v=20261022audits"></script>
+<script src="foh-events.js?v=20261214nights"></script>
 <script src="foh-privateevents.js?v=20261212giarcort"></script>
 <script src="foh-revenue.js?v=20261101sunbud"></script>
 <script src="foh-closing.js?v=202611271111"></script>
@@ -613,6 +639,7 @@ if ('serviceWorker' in navigator) {
 <script src="foh-reservations.js?v=20261112lunch1659"></script>
 <script src="foh-bizlunch.js?v=20261110blmonth"></script>
 <script src="foh-modanight.js?v=20261130area"></script>
+<script src="foh-actnights.js?v=20261214nights"></script>
 <script src="foh-actionplan.js?v=20261211aptgt"></script>
 <script src="foh-audits.js?v=20261124aufast"></script>
 <script src="foh-resreports.js?v=202611271123"></script>
@@ -659,7 +686,7 @@ window.FB_INBOX = {
         var t = (typeof state === 'object' && state.currentTab) || '';
         var NAME = { dashboard:'Leaders', revenue:'Revenue', operations:'Operations',
                      stocktake:'Stock take', privateevents:'Private events', reviews:'Guest reviews',
-                     reservations:'Reservations', resreports:'Reservation reports', bizlunch:'Business lunch', modanight:'Moda Night', actionplan:'Action plan', audits:'Audits', admin:'Admin' };
+                     reservations:'Reservations', resreports:'Reservation reports', bizlunch:'Business lunch', modanight:'Moda Night', cotoletta:'Cotoletta Night', sundaysocial:'Sunday Social', actionplan:'Action plan', audits:'Audits', admin:'Admin' };
         if (t === 'admin') return 'Admin → ' + ((state.adminView||'people').charAt(0).toUpperCase() + (state.adminView||'people').slice(1));
         if (String(t).indexOf('event_') === 0) {
           var ev = (state.events||[]).filter(function(x){ return 'event_'+x.id === t; })[0];

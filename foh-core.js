@@ -297,7 +297,7 @@ function renderNav(){
   const active = resolveTab(state.currentTab);
   // Module-scoped nav: Revenue and Operations are single pages reached from the Manager
   // landing — no cross-module links there. Only the Events module keeps its own sub-tabs.
-  if(active==='revenue' || active==='operations' || active==='stocktake' || active==='admin' || active==='privateevents' || active==='reviews' || active==='reservations' || active==='resreports' || active==='bizlunch' || active==='modanight' || active==='actionplan' || active==='audits'){ nav.innerHTML=''; return; }
+  if(active==='revenue' || active==='operations' || active==='stocktake' || active==='admin' || active==='privateevents' || active==='reviews' || active==='reservations' || active==='resreports' || active==='bizlunch' || active==='modanight' || active==='cotoletta' || active==='sundaysocial' || active==='actionplan' || active==='audits'){ nav.innerHTML=''; return; }
   const eventTabs = state.events.slice().sort(eventSort).map(ev=>
     `<div class="nav-tab ${active===eventTab(ev)?'active':''}" data-tab="${eventTab(ev)}" onclick="switchTab('${eventTab(ev)}')">${ev.name}</div>`
   ).join('');
@@ -338,6 +338,7 @@ function moduleOf(t){
   // permission, so nobody gains or loses access the day it ships.
   if(t==='bizlunch') return 'events';
   if(t==='modanight') return 'events';   // Moda Night: same permission, 7 Oct 2026
+  if(t==='cotoletta' || t==='sundaysocial') return 'events';   // foh-actnights.js, 14 Dec 2026
   // Roberto's 3.0 Action Plan (16 Oct 2026): its own grant. The card follows it;
   // the lock is RLS on the ap_* tables (ap_settings.members) — see foh-actionplan.js.
   if(t==='actionplan') return 'actionplan';
@@ -411,6 +412,11 @@ function applyFohAccess(){
   if(mnc) mnc.style.display = fohBlocked('modanight') ? 'none' : '';
   var mnn=document.getElementById('mod-new-modanight');
   if(mnn) mnn.style.display = fohNewSeen('modanight') ? 'none' : '';
+  ['cotoletta','sundaysocial'].forEach(function(k){
+    var c=document.getElementById('mod-card-'+k), nb=document.getElementById('mod-new-'+k);
+    if(c) c.style.display = fohBlocked(k) ? 'none' : '';
+    if(nb) nb.style.display = fohNewSeen(k) ? 'none' : '';
+  });
   var bln=document.getElementById('mod-new-bizlunch');
   if(bln) bln.style.display = fohNewSeen('events') ? 'none' : '';
   var rrc=document.getElementById('mod-card-resreports');
@@ -743,7 +749,7 @@ async function loadFohAccess(){
 //  ADMIN MODULE — manage logins + module access (notifications: phase 2). Admin-only.
 // ══════════════════════════════════════════════
 var SUPA_USERS_URL='https://supabase.com/dashboard/project/paoaivwtkzujmrgrfjuq/auth/users';
-var ADMIN_MODULES=[{k:'events',n:'Business Lunch & Moda Night'},{k:'privateevents',n:'Events'},{k:'operations',n:'Closing Report'},{k:'revenue',n:'Revenue'},{k:'stocktake',n:'Stock Take'},{k:'reviews',n:'Guest Reviews'},{k:'reservations',n:'Reservations'},{k:'mare',n:'Roberto’s Mare'}];
+var ADMIN_MODULES=[{k:'events',n:'Business Lunch & weekly nights'},{k:'privateevents',n:'Events'},{k:'operations',n:'Closing Report'},{k:'revenue',n:'Revenue'},{k:'stocktake',n:'Stock Take'},{k:'reviews',n:'Guest Reviews'},{k:'reservations',n:'Reservations'},{k:'mare',n:'Roberto’s Mare'}];
 // Every automatic email the app sends, and the notify key that decides who gets it.
 // A person is on a list when that key is in their app_users.notify array — ticked
 // here or on the Emails tab, never in code. The edge functions read the same keys,
@@ -4806,6 +4812,7 @@ function admPasteApply(){
 function enterApp(module){
   if(fohBlocked(module)){ showManagerLanding(); return; }   // access gate
   logAppUsage('open', moduleOf(module));                    // usage tracker (fire-and-forget)
+  if(module==='cotoletta'||module==='sundaysocial') fohMarkSeen(module);
   fohMarkSeen(moduleOf(module));                            // clears this user's NEW badge
   if(module==='admin') state.adminLoaded=false;             // always pull the latest list on open
   document.getElementById('landing').style.display = 'none';
@@ -4824,7 +4831,7 @@ function enterApp(module){
   // Land in the chosen module — Revenue/Operations go straight there; Events keeps the
   // current Events-family tab (Leaders or an event) but NEVER another module's tab.
   var cur=state.currentTab;
-  var target=(module==='revenue'||module==='operations'||module==='stocktake'||module==='admin'||module==='privateevents'||module==='reviews'||module==='reservations'||module==='resreports'||module==='bizlunch'||module==='modanight'||module==='actionplan'||module==='audits') ? module
+  var target=(module==='revenue'||module==='operations'||module==='stocktake'||module==='admin'||module==='privateevents'||module==='reviews'||module==='reservations'||module==='resreports'||module==='bizlunch'||module==='modanight'||module==='cotoletta'||module==='sundaysocial'||module==='actionplan'||module==='audits') ? module
     : ((cur==='dashboard' || (cur && cur.indexOf('event_')===0)) ? cur : 'dashboard');
   switchTab(target);
 }
@@ -5290,7 +5297,7 @@ let fohSchedClockAt    = null;
 let fohSchedEvents     = {};    // date(YYYY-MM-DD) -> [{slot,name}] (max 2 per day)
 let fohSchedEventDate  = null;  // day being edited in the events modal
 let fohSchedEventSel   = [];    // names currently selected in the events modal (max 2)
-const FOH_EVENT_PRESETS = ['Listening Night','Jazz Bar','Comedy Night','Cigar','Aperitivo','Breakfast','Private Event','Brunch'];
+const FOH_EVENT_PRESETS = ['Listening Night','Jazz Bar','Comedy Night','Cigar','Aperitivo','Breakfast','Private Event','Brunch','Cotoletta Night','Sunday Social'];
 function fohEvEsc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
 // The schedule unlocks with a MANAGER EMPLOYEE ID (an active Management row in foh_staff, or the
