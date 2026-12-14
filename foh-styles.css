@@ -2076,7 +2076,7 @@
   .sch-grid th.sch-th-today{background:var(--oliva);color:var(--cream)}
   .sch-grid th.sch-th-role{min-width:120px;text-align:left;padding-left:8px}
   .sch-grid td{padding:4px 4px;border:1px solid var(--sabbia-dark);vertical-align:middle;text-align:center}
-  .sch-grid td.sch-td-name{text-align:left;padding:6px 12px;background:var(--sabbia-light);font-size:13px;color:var(--ink);font-weight:600;position:sticky;left:0;white-space:nowrap}
+  .sch-grid td.sch-td-name{text-align:left;padding:6px 12px;background:var(--sabbia-light);font-size:13px;color:var(--ink);font-weight:600;position:sticky;left:0;z-index:1;white-space:nowrap}
   .sch-grid td.sch-td-role{text-align:left;padding:4px 8px;background:var(--sabbia-light);font-size:11px;color:var(--vino-light);white-space:nowrap}
   .sch-grid tr.sch-station-hdr td{background:var(--vino);color:var(--cream);font-size:10px;letter-spacing:2px;text-transform:uppercase;padding:6px 12px;font-weight:700}
   .sch-grid tr:hover td:not(.sch-td-name){filter:brightness(.97)}
@@ -2109,6 +2109,9 @@
   .sch-shift.actual-open-flag{background:#fbe9e7;color:#a8342a;border:1px solid #e8a89f;font-weight:600;cursor:pointer}
   .sch-shift.actual-open-flag:hover{box-shadow:0 0 0 2px #c0392b}
   .sch-shift.actual-absent{background:#fdf3e3;color:#835A1A;border:1px solid #e6c98f}
+  /* The clock has not reported yet: neutral, never the amber of a missed clock-in */
+  .sch-shift.actual-wait{background:#eef0f3;color:#3d4756;border:1px dashed #aab3c0}
+  .sch-wait-note{position:sticky;left:0;box-sizing:border-box;max-width:100vw;margin:0 0 8px;padding:8px 12px;background:#eef0f3;color:#3d4756;border:1px solid #cfd5dd;border-radius:4px;font-family:var(--font-sans);font-size:12.5px;line-height:1.4}
   .sch-actual-tag{display:block;font-size:9px;letter-spacing:.4px;opacity:.75;margin-top:1px;text-transform:uppercase;font-weight:500}
   .sch-shift.sch-split{gap:0}
   .sch-seg{font-size:10px;line-height:1.25;white-space:nowrap;font-weight:600}
@@ -2122,6 +2125,8 @@
   .sch-att-out::before{background:#b8b0a7}
   .sch-att-miss{color:#805B1F}
   .sch-att-miss::before{background:#c9952f}
+  .sch-att-wait{color:#3d4756}
+  .sch-att-wait::before{background:#8a94a3}
   .sch-shift.off{background:#7f1d1d;color:#fff;border:1px solid #7f1d1d;font-weight:700;letter-spacing:1px}
   .sch-shift.wo{background:#1d4ed8;color:#fff;border:1px solid #1d4ed8;font-weight:700;letter-spacing:1px}
   .sch-shift.sl{background:#d97706;color:#fff;border:1px solid #d97706;font-weight:700;letter-spacing:1px}

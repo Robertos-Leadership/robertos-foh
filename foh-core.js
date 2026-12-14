@@ -5284,6 +5284,9 @@ let fohSchedEditTarget = null;
 let fohSchedRTChannel  = null;
 let fohSchedAttendance = {};
 let fohSchedLastSync   = '';
+// The last moment the punch clock is KNOWN to have reported, and the newest day it
+// reported for: { at: ms, newest: 'YYYY-MM-DD' }. null = not known.
+let fohSchedClockAt    = null;
 let fohSchedEvents     = {};    // date(YYYY-MM-DD) -> [{slot,name}] (max 2 per day)
 let fohSchedEventDate  = null;  // day being edited in the events modal
 let fohSchedEventSel   = [];    // names currently selected in the events modal (max 2)
@@ -5786,6 +5789,48 @@ async function fohLoadAttendance(){
   (res.data || []).forEach(function(a){
     fohSchedAttendance[fohSchedAttKey(a.emp_id, String(a.att_date).slice(0,10))] = a;
   });
+  await fohLoadClockSeen();
+}
+
+// Every attendance row carries the moment it arrived (synced_at). The newest one is
+// the last time the clock is known to have reached us. When the clock is unreachable
+// (12-13 Dec 2026: two whole days) nothing arrives for anybody, and the schedule used
+// to print "no clock-in" under people who had clocked in. "Nobody told us" and "did
+// not come" are different things, so the cells below ask this first.
+async function fohLoadClockSeen(){
+  var r = await Promise.all([
+    sbKitchen.from('attendance').select('synced_at').not('synced_at','is',null).order('synced_at',{ascending:false}).limit(1),
+    sbKitchen.from('attendance').select('att_date').order('att_date',{ascending:false}).limit(1)
+  ]);
+  if(r[0].error || r[1].error){ console.error('Clock last-seen load error:', r[0].error || r[1].error); return; }
+  var s = (r[0].data||[])[0], d = (r[1].data||[])[0];
+  var at = s ? Date.parse(s.synced_at) : NaN;
+  fohSchedClockAt = (d && !isNaN(at)) ? { at:at, newest:String(d.att_date).slice(0,10) } : null;
+}
+
+// Has the clock reported for dateStr at or after `mins` minutes past that day's
+// midnight, Dubai time? Not known at all -> true, i.e. the wording stays as it was.
+function fohSchedClockSeen(dateStr, mins){
+  if(!fohSchedClockAt) return true;
+  if(dateStr > fohSchedClockAt.newest) return false;
+  return fohSchedClockAt.at >= Date.parse(dateStr+'T00:00:00+04:00') + mins*60000;
+}
+
+// One line above the schedule, only while a cell on screen is waiting for the clock.
+function fohSchedWaitNote(dates){
+  if(fohSchedPlanMode || !fohSchedClockAt) return '';
+  var waiting = fohSchedStaff.some(function(s){
+    return dates.some(function(ds){
+      var rr = fohSchedRoster[fohSchedRosterKey(s.id, ds)];
+      if(rr && rr.status !== 'working') return false;
+      return !!fohSchedAttState(s, ds).wait;
+    });
+  });
+  if(!waiting) return '';
+  var w = RC.dubaiWallClock(new Date(fohSchedClockAt.at));
+  var when = w.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})+', '+
+    String(w.getHours()).padStart(2,'0')+':'+String(w.getMinutes()).padStart(2,'0');
+  return '<div class="sch-wait-note">Last clock times received: <b>'+when+'</b>. The missing ones fill in by themselves.</div>';
 }
 
 // Extract HH:MM from an attendance time value. The Kitchen `attendance` table
@@ -5826,16 +5871,22 @@ function fohSchedAttState(staff, dateStr){
     if(lastSeg.out) return { kind:'done', in:attHHMM(a.first_in), out:lastSeg.out, segs:segs, split:isSplit, manual:!!a.manual_out, hours:hrs };
     if(isToday) return { kind:'in', in:attHHMM(a.first_in), segs:segs, split:isSplit, hours:hrs };
     var pe = rrow ? formatTime(rrow.shift_end) : '';
-    return { kind:'open', in:attHHMM(a.first_in), segs:segs, split:isSplit, hours:hrs, plannedEnd:pe };
+    // The night's clock-outs run to 05:00. If the clock has not reported since, the
+    // out is missing on our side, not theirs. Still 'open', so a manager can close it.
+    return { kind:'open', wait:!fohSchedClockSeen(dateStr, 29*60), in:attHHMM(a.first_in), segs:segs, split:isSplit, hours:hrs, plannedEnd:pe };
   }
   if(scheduled && (isPast||isToday) && dateStr >= FOH_ATT_START){
-    if(isPast) return { kind:'absent' };
+    if(isPast){
+      // Known absent only if the clock reported after they were due in.
+      var due = (rrow && rrow.shift_start) ? String(rrow.shift_start).slice(0,5).split(':') : null;
+      return { kind:'absent', wait:!fohSchedClockSeen(dateStr, due ? parseInt(due[0])*60+parseInt(due[1]||0)+15 : 24*60) };
+    }
     if(rrow && rrow.shift_start){
       var now = RC.dubaiWallClock(new Date());   // Dubai wall clock, device-timezone-proof
       var nowM = now.getHours()*60 + now.getMinutes();
       var sp = String(rrow.shift_start).slice(0,5).split(':');
       var startM = parseInt(sp[0])*60 + parseInt(sp[1]||0);
-      if(nowM > startM+15 && nowM < startM+720) return { kind:'absent' };
+      if(nowM > startM+15 && nowM < startM+720) return { kind:'absent', wait:!fohSchedClockSeen(dateStr, startM+15) };
     }
   }
   return { kind:'none' };
@@ -5923,10 +5974,10 @@ function fohSchedDayCellHtml(staff, sid, ds2, today){
       inner+='<div class="sch-shift actual-live" title="Tap to change the status or the clock-out"><span>'+att.in+'</span><span class="sch-actual-open">working</span></div>';
     } else if(att.kind==='open'){
       wDays++;
-      inner+='<div class="sch-shift actual-open-flag" title="Tap to change the status or the clock-out"><span>'+att.in+'</span><span class="sch-actual-close">tap to close</span></div>';
+      inner+='<div class="sch-shift '+(att.wait?'actual-wait':'actual-open-flag')+'" title="Tap to change the status or the clock-out"><span>'+att.in+'</span>'+(att.wait?'<span class="sch-actual-tag">waiting for clock</span>':'<span class="sch-actual-close">tap to close</span>')+'</div>';
     } else if(att.kind==='absent'){
       wDays++;
-      inner+='<div class="sch-shift actual-absent">'+(ts&&te?'<span>'+ts+'</span><span>'+te+'</span>':'')+'<span class="sch-actual-tag">no clock-in</span></div>';
+      inner+='<div class="sch-shift '+(att.wait?'actual-wait':'actual-absent')+'">'+(ts&&te?'<span>'+ts+'</span><span>'+te+'</span>':'')+'<span class="sch-actual-tag">'+(att.wait?'waiting for clock':'no clock-in')+'</span></div>';
     } else {
       if(ts&&te){ wHours+=calcHours(ts,te,ts2,te2); wDays++; }
       inner+='<div class="sch-shift working">'+(ts&&te?'<span>'+ts+'–'+te+'</span>'+((ts2&&te2)?'<span style="opacity:.8">'+ts2+'–'+te2+'</span>':''):'<span style="color:#bbb;font-size:10px">+ add</span>')+'</div>';
@@ -6066,7 +6117,8 @@ function fohRenderSchedWeek(){
   // work and avoids duplicate element ids for the Move/Add panels). Just sync the tool.
   if(toolOpen){ fohKrtRender(); return; }
   var wrap = document.getElementById('foh-sch-grid-wrap');
-  if(wrap) wrap.innerHTML = fohSchedWeekTableHtml(fohSchedWeekStart);
+  var wkDates = []; for(var wi=0;wi<7;wi++) wkDates.push(formatDate(addDays(fohSchedWeekStart,wi)));
+  if(wrap) wrap.innerHTML = fohSchedWaitNote(wkDates) + fohSchedWeekTableHtml(fohSchedWeekStart);
 }
 
 function fohRenderSchedDay(){
@@ -6095,8 +6147,8 @@ function fohRenderSchedDay(){
       var attTxt='', attCls='';
       if(att.kind==='done'){ attTxt = att.split ? ('Worked '+att.segs.map(function(s){return s.in+'–'+(s.out||'·');}).join(', ')) : ('Worked '+att.in+'–'+att.out); attCls='sch-att-out'; }
       else if(att.kind==='in'){ attTxt='In '+att.in; attCls='sch-att-in'; }
-      else if(att.kind==='open'){ attTxt='In '+att.in+' · no clock-out'; attCls='sch-att-miss'; }
-      else if(att.kind==='absent'){ attTxt='No clock-in'; attCls='sch-att-miss'; }
+      else if(att.kind==='open'){ attTxt='In '+att.in+(att.wait?' · waiting for clock':' · no clock-out'); attCls=att.wait?'sch-att-wait':'sch-att-miss'; }
+      else if(att.kind==='absent'){ attTxt=att.wait?'Waiting for clock':'No clock-in'; attCls=att.wait?'sch-att-wait':'sch-att-miss'; }
       var hVal = att.kind==='done' ? att.hours : calcHours(ts,te);
       sections += '<div class="sch-day-row">'+
         '<span class="sch-day-name">'+staff.name+'</span>'+
@@ -6123,7 +6175,7 @@ function fohRenderSchedDay(){
     '</div>';
   var content = document.getElementById('foh-sch-day-content');
   if(content) content.innerHTML =
-    evBanner +
+    fohSchedWaitNote([today]) + evBanner +
     '<div style="margin-bottom:12px;font-size:13px;color:var(--vino-light)">'+total+' staff on duty'+
     ' · <span style="color:#406B4D;font-weight:600">'+clockedIn+' clocked in</span>'+
     (fohSchedLastSync?' · <span style="opacity:.55;font-size:12px">'+fohSchedLastSync+'</span>':'')+
