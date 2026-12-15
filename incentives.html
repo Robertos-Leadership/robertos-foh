@@ -193,7 +193,7 @@ function board(){
     h += '<div class="card"><h2>Guests who named the team</h2><span class="meta">Google reviews of 4 or 5 stars in these dates that name a team member. A manager reads each one and confirms it is really them.</span>' +
       (r.recognition.length ? r.recognition.map(function(x, i){ return '<div class="rank"><i>' + (i + 1) + '</i><span>' + esc(x.who) + '</span><b>' + x.confirmed + ' confirmed' + (x.waiting ? ' · ' + x.waiting + ' waiting' : '') + '</b></div>'; }).join('')
         : '<div class="row"><span class="muted">No review in these dates names a team member yet.</span></div>') + '</div>' +
-      '<details class="card"><summary>Why is someone missing?</summary><p>Only Google reviews are read so far. A review counts when it names the person by first name; "Roberto" and "Robert" are left out because the restaurant&rsquo;s own name is in almost every review. SevenRooms feedback is not connected yet.</p></details>';
+      '<details class="card"><summary>Why is someone missing?</summary><p>Only Google reviews are read so far. A review counts when it names the person by first name. Because the restaurant is called Roberto&rsquo;s, the two Roberts count only when the review clearly means the person: &ldquo;Robert&rdquo; on its own, or &ldquo;Roberto&rdquo; after a title such as &ldquo;Mr Roberto&rdquo;. SevenRooms feedback is not connected yet.</p></details>';
   }
   else if(S.tab === 'score'){
     var sc = r.score, mn = monthName(sc.month);
