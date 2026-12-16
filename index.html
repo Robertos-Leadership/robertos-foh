@@ -134,7 +134,7 @@ if ('serviceWorker' in navigator) {
 }
 </script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<link rel="stylesheet" href="foh-styles.css?v=20261214clock2">
+<link rel="stylesheet" href="foh-styles.css?v=20261216hk">
 </head>
 <body>
 
@@ -247,7 +247,7 @@ if ('serviceWorker' in navigator) {
       <div onclick="openChecklists()" style="background:#fff;border:1px solid rgba(107,31,42,0.12);border-top:2px solid #6B1F2A;padding:16px 14px;cursor:pointer;display:flex;flex-direction:column;">
         <div style="font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:#544418;font-weight:700;margin-bottom:6px;">Live</div>
         <div style="font-family:'Playfair Display',serif;font-size:17px;color:#2C1810;margin-bottom:5px;">Checklists</div>
-        <div style="font-size:11px;color:#4F4535;line-height:1.4;flex:1;">Opening &amp; closing &mdash; sign off by Employee&nbsp;ID</div>
+        <div style="font-size:11px;color:#4F4535;line-height:1.4;flex:1;">Restaurant &amp; housekeeping &mdash; sign off by Employee&nbsp;ID</div>
         <div style="font-size:16px;color:#6B1F2A;opacity:.4;margin-top:8px;">&rsaquo;</div>
       </div>
 
@@ -621,7 +621,7 @@ if ('serviceWorker' in navigator) {
      Loaded here, not with the foh-*.js at the foot of the body, because the
      inline Admin code below READS it rather than just calling into it. -->
 <script src="foh-rounds.js?v=20261022apadm"></script>
-<script src="foh-core.js?v=20261214nights"></script>
+<script src="foh-core.js?v=20261216hk"></script>
 <script src="foh-bible.js?v=20261116pick"></script>
 <script src="foh-learning.js?v=202612141115"></script>
 <script src="foh-incentives.js?v=20261207inc"></script>
@@ -903,7 +903,7 @@ window.FB_INBOX = {
 <div id="chk-modal" style="display:none;position:fixed;inset:0;background:rgba(40,5,8,.6);z-index:9300;align-items:flex-start;justify-content:center;overflow:auto;padding:20px 12px" onclick="if(event.target===this)chkClose()">
   <div class="chk-win">
     <div class="chk-head">
-      <div><div class="chk-title">Restaurant Checklist</div><div class="chk-date" id="chk-date"></div></div>
+      <div><div class="chk-title" id="chk-title">Restaurant Checklist</div><div class="chk-date" id="chk-date"></div><div class="chk-areas"><button id="chk-area-rest" class="chk-area active" onclick="chkSetArea('Restaurant')">Restaurant</button><button id="chk-area-hk" class="chk-area" onclick="chkSetArea('Housekeeping')">Housekeeping</button></div></div>
       <button class="chk-x" onclick="chkClose()" title="Close">&times;</button>
     </div>
     <div class="chk-tabs">

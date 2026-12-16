@@ -8915,7 +8915,47 @@ var CHK_ITEMS={
     'Re-check closing checklist.'
   ]
 };
-function chkInit(){ if(!state.checklist) state.checklist={date:null,type:'opening',row:null,verifiers:null,channel:null,view:'checklist'}; return state.checklist; }
+// Housekeeping — from the monthly opening/closing sheets Jins Thomas sent 16 Dec 2026.
+// Same table (foh_checklists), same tick + Employee-ID sign-off; area='Housekeeping'.
+// Each item is 'Task — what to do'; the part before ' — ' shows in bold.
+var CHK_HK_ITEMS={
+  opening:[
+    'Office cleaning — Wipe desks, chairs and common surfaces; empty trash bins.',
+    'Laundry receiving — Receive and check laundry items; sort and record linen; store laundry in the designated area.',
+    'Plant maintenance — Water all plants; remove dry leaves; maintain plant appearance.',
+    'Toilet arrangement & cleaning — Arrange toiletries neatly (hand towels, tissue and soap); mop floors and wipe mirrors.',
+    'Guest towel preparation — Fold wet towels neatly for guest use; refill towel shelves as required.',
+    'Staff cafeteria & locker room cleaning — Clean tables, chairs and pantry counters; wash sinks and wipe appliances; clean locker room benches; empty trash bins.',
+    'Entrance monitoring — Check the entrance every 30 minutes; clean glass doors and handles; keep the entrance tidy and presentable.'
+  ],
+  closing:[
+    'Linen & towels — Fold clean, dry towels neatly and store them in the designated area.',
+    'Floor cleaning — Sweep all assigned floor areas thoroughly.',
+    'Plant maintenance — Remove dry leaves from all plants; clean plant pots and surrounding floor area.',
+    'Toilet cleaning & monitoring — Keep toilets clean, dry and odor-free; refill tissue paper, hand soap, hand towels and air freshener.',
+    'Entrance monitoring — Check the main entrance every 30 minutes; ensure cleanliness, safety and proper closure.',
+    'Cafeteria & locker room — After staff dinner, clean and sanitize tables, chairs and countertops; sweep and mop cafeteria floors; clean staff locker room floors.',
+    'End-of-shift duties — Conduct a final inspection of all assigned areas.'
+  ]
+};
+var CHK_AREAS={ Restaurant:CHK_ITEMS, Housekeeping:CHK_HK_ITEMS };
+function chkInit(){ if(!state.checklist) state.checklist={date:null,type:'opening',area:'Restaurant',row:null,verifiers:null,channel:null,view:'checklist'}; if(!CHK_AREAS[state.checklist.area]) state.checklist.area='Restaurant'; return state.checklist; }
+function chkList(){ var C=chkInit(); return CHK_AREAS[C.area][C.type]; }
+function chkItemHtml(it){ var k=it.indexOf(' — '); return k>0 ? '<b>'+chkEsc(it.slice(0,k))+'</b> — '+chkEsc(it.slice(k+3)) : chkEsc(it); }
+function chkSetArea(a){
+  var C=chkInit(); if(!CHK_AREAS[a] || (C.area===a && C.view!=='history')) return;
+  var wasHist=(C.view==='history'); C.area=a;
+  chkAreaUI();
+  if(wasHist){ chkShowHistory(); return; }
+  C.view='checklist'; chkExitHistoryUI(); chkLoad(); chkSubscribe();
+}
+function chkAreaUI(){
+  var C=chkInit();
+  var ti=document.getElementById('chk-title'); if(ti) ti.textContent=C.area+' Checklist';
+  var ar=document.getElementById('chk-area-rest'), ah=document.getElementById('chk-area-hk');
+  if(ar) ar.className='chk-area'+(C.area==='Restaurant'?' active':'');
+  if(ah) ah.className='chk-area'+(C.area==='Housekeeping'?' active':'');
+}
 function chkEsc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 // Operational night, matching the closing report (foh-closing.js clToday): service runs
 // past midnight, so a closing signed before 6 AM Dubai belongs to the PREVIOUS calendar
@@ -8932,6 +8972,7 @@ function chkToday(){
 async function openChecklists(){
   var C=chkInit(); var t=chkToday(); C.date=t.iso; C.type=(t.hour>=16?'closing':'opening');
   document.getElementById('chk-modal').style.display='flex';
+  chkAreaUI();
   await chkLoadVerifiers(); await chkLoad(); chkSubscribe();
 }
 async function chkLoadVerifiers(){
@@ -8952,7 +8993,10 @@ async function chkLoadVerifiers(){
 async function chkLoad(){
   var C=chkInit();
   C.loadFailed=false;
-  try{ var res=await sb.from('foh_checklists').select('*').eq('check_date',C.date).eq('shift_type',C.type).eq('area','Restaurant').limit(1); if(res.error) C.loadFailed=true; C.row=(res.data&&res.data.length)?res.data[0]:null; }catch(e){ C.row=null; C.loadFailed=true; }
+  var la=C.area, lt=C.type, lf=false, lrow=null;
+  try{ var res=await sb.from('foh_checklists').select('*').eq('check_date',C.date).eq('shift_type',lt).eq('area',la).limit(1); if(res.error) lf=true; lrow=(res.data&&res.data.length)?res.data[0]:null; }catch(e){ lrow=null; lf=true; }
+  if(C.area!==la || C.type!==lt) return; // switched while loading: the newer load paints
+  C.row=lrow; C.loadFailed=lf;
   if(C.loadFailed) toast('Could not load this checklist — close and reopen before ticking, or the saved ticks could be overwritten.', true);
   chkRender();
 }
@@ -8964,10 +9008,12 @@ async function chkToggle(i){
   var prevChecked=Object.assign({}, (C.row&&C.row.checked)||{});
   var checked=Object.assign({}, prevChecked);
   if(checked[i]) delete checked[i]; else checked[i]=true;
-  if(!C.row) C.row={check_date:C.date, shift_type:C.type, area:'Restaurant', checked:checked}; else C.row.checked=checked;
+  if(!C.row) C.row={check_date:C.date, shift_type:C.type, area:C.area, checked:checked}; else C.row.checked=checked;
   chkRenderItems();
-  var res=await sb.from('foh_checklists').upsert({check_date:C.date, shift_type:C.type, area:'Restaurant', checked:checked, updated_at:new Date().toISOString()},{onConflict:'check_date,shift_type,area'});
+  var saveArea=C.area, saveType=C.type;
+  var res=await sb.from('foh_checklists').upsert({check_date:C.date, shift_type:saveType, area:saveArea, checked:checked, updated_at:new Date().toISOString()},{onConflict:'check_date,shift_type,area'});
   if(res.error){
+    if(C.area!==saveArea || C.type!==saveType){ toast('Checklist not saved — check connection and tap again.', true); return; }
     console.error('chk save',res.error);
     // Revert the optimistic tick so the checklist matches the server — a failed
     // upsert (RLS/network) used to leave the box ticked though nothing saved.
@@ -8986,7 +9032,7 @@ async function chkSign(){
   var match=(C.verifiers||[]).filter(function(s){ return s.emp_id===raw || (!isNaN(ri) && parseInt(s.emp_id,10)===ri); })[0];
   if(!match){ var mn=await fohMasterName(raw); if(mn) match={ emp_id:raw, name:mn, role:'Master' }; }
   if(!match){ if(errEl) errEl.textContent='ID not recognised or not authorised to sign off.'; return; }
-  var payload={ check_date:C.date, shift_type:C.type, area:'Restaurant', checked:(C.row&&C.row.checked)||{}, verified_emp_id:match.emp_id, verified_name:match.name, verified_role:match.role, verified_at:new Date().toISOString(), updated_at:new Date().toISOString() };
+  var payload={ check_date:C.date, shift_type:C.type, area:C.area, checked:(C.row&&C.row.checked)||{}, verified_emp_id:match.emp_id, verified_name:match.name, verified_role:match.role, verified_at:new Date().toISOString(), updated_at:new Date().toISOString() };
   var res=await sb.from('foh_checklists').upsert(payload,{onConflict:'check_date,shift_type,area'});
   if(res.error){ if(errEl) errEl.textContent='Could not save: '+res.error.message; return; }
   C.row=Object.assign({}, C.row||{}, payload); chkRender();
@@ -8994,14 +9040,14 @@ async function chkSign(){
 }
 function chkSubscribe(){
   var C=chkInit(); chkUnsub();
-  try{ C.channel=sb.channel('chk-'+C.date+'-'+C.type).on('postgres_changes',{event:'*',schema:'public',table:'foh_checklists',filter:'check_date=eq.'+C.date}, function(p){ var r=p.new; if(r && r.shift_type===C.type && r.area==='Restaurant'){ C.row=r; if(C.view!=='history') chkRender(); } }).subscribe(); }catch(e){}
+  try{ C.channel=sb.channel('chk-'+C.date+'-'+C.type+'-'+C.area).on('postgres_changes',{event:'*',schema:'public',table:'foh_checklists',filter:'check_date=eq.'+C.date}, function(p){ var r=p.new; if(r && r.shift_type===C.type && r.area===C.area){ C.row=r; if(C.view!=='history') chkRender(); } }).subscribe(); }catch(e){}
 }
 function chkUnsub(){ var C=chkInit(); if(C.channel){ try{ sb.removeChannel(C.channel); }catch(e){} C.channel=null; } }
 function chkClose(){ chkUnsub(); document.getElementById('chk-modal').style.display='none'; }
 function chkRenderItems(){
-  var C=chkInit(), items=CHK_ITEMS[C.type], checked=(C.row&&C.row.checked)||{}, done=0;
+  var C=chkInit(), items=chkList(), checked=(C.row&&C.row.checked)||{}, done=0;
   var box=document.getElementById('chk-items'); if(!box) return;
-  box.innerHTML=items.map(function(it,i){ var on=!!checked[i]; if(on) done++; return '<label class="chk-item'+(on?' chk-on':'')+'"><input type="checkbox" '+(on?'checked':'')+' onchange="chkToggle('+i+')"><span class="chk-box"></span><span class="chk-txt">'+chkEsc(it)+'</span></label>'; }).join('');
+  box.innerHTML=items.map(function(it,i){ var on=!!checked[i]; if(on) done++; return '<label class="chk-item'+(on?' chk-on':'')+'"><input type="checkbox" '+(on?'checked':'')+' onchange="chkToggle('+i+')"><span class="chk-box"></span><span class="chk-txt">'+chkItemHtml(it)+'</span></label>'; }).join('');
   var pe=document.getElementById('chk-progress'); if(pe) pe.textContent=done+' / '+items.length+' done';
 }
 function chkRender(){
@@ -9043,7 +9089,7 @@ function chkHistCell(label,row,total){
 function chkRenderHistory(rows,todayISO){
   var byDate={};
   (rows||[]).forEach(function(r){ var d=String(r.check_date).slice(0,10); if(!byDate[d]) byDate[d]={}; byDate[d][r.shift_type]=r; });
-  var openTot=CHK_ITEMS.opening.length, closeTot=CHK_ITEMS.closing.length, out=[];
+  var C=chkInit(), openTot=CHK_AREAS[C.area].opening.length, closeTot=CHK_AREAS[C.area].closing.length, out=[];
   for(var i=0;i<14;i++){
     var d=chkDateMinus(todayISO,i), day=byDate[d]||{};
     out.push('<div class="chk-h-day"><div class="chk-h-date">'+chkHistDateLabel(d)+(i===0?' <span class="chk-h-today">Today</span>':'')+'</div>'+chkHistCell('Opening',day.opening,openTot)+chkHistCell('Closing',day.closing,closeTot)+'</div>');
@@ -9059,8 +9105,9 @@ async function chkShowHistory(){
   var pe=document.getElementById('chk-progress'); if(pe) pe.textContent='';
   var de=document.getElementById('chk-date'); if(de) de.textContent='Last 14 nights';
   var box=document.getElementById('chk-history'); if(!box) return; box.style.display=''; box.innerHTML='<div class="chk-h-msg">Loading last 14 nights&hellip;</div>';
-  var t=chkToday(), fromISO=chkDateMinus(t.iso,13), res;
-  try{ res=await sb.from('foh_checklists').select('check_date,shift_type,checked,verified_name,verified_emp_id,verified_at').eq('area','Restaurant').gte('check_date',fromISO).lte('check_date',t.iso).order('check_date',{ascending:false}); }catch(e){ res={error:e}; }
+  var t=chkToday(), fromISO=chkDateMinus(t.iso,13), res, histArea=C.area;
+  try{ res=await sb.from('foh_checklists').select('check_date,shift_type,checked,verified_name,verified_emp_id,verified_at').eq('area',C.area).gte('check_date',fromISO).lte('check_date',t.iso).order('check_date',{ascending:false}); }catch(e){ res={error:e}; }
+  if(C.view!=='history' || C.area!==histArea) return;
   if(!res||res.error){ box.innerHTML='<div class="chk-h-msg">Couldn&rsquo;t load history &mdash; check the connection and tap History again.</div>'; return; }
   chkRenderHistory(res.data,t.iso);
 }
