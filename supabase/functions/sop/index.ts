@@ -365,7 +365,20 @@ Deno.serve(async (req) => {
         return { sid: String(p.id), on: rows.filter((r) => r.done).map((r) => r.code), has: rows.map((r) => r.code), test: passed.some((t) => t.passed && same(t.emp_id, String(p.emp_id))), name: p.name, role: p.role, emp: String(p.emp_id), grp, grp_name: GRP_NAME[grp], done: rows.filter((r) => r.done).length, again: rows.filter((r) => r.again).length, total: rows.length, behind: dueNow, last: lastAt, off: p.in_schedule === false };
       }).filter(Boolean) as Row[];
       const people = everyone.filter((p) => !p.off);
-      const T = await allRows(db, "sop_tries", "emp_id,code,ok,at,picks,oks", "at");
+      // a try made before this person was asked to read a page again (their position's round, their own, or that page's)
+      // no longer counts in the scores: only the new reading does (15 Dec 2026, Alessandro). Nothing is deleted.
+      const rowOf: Record<string, Row> = {};
+      (staff.data || []).filter((p: Row) => !p.end_date && p.emp_id).forEach((p: Row) => { const k = String(p.emp_id).trim(); if (!rowOf[k]) rowOf[k] = p; });
+      const staffRow = (k: string) => rowOf[k] || (staff.data || []).find((p: Row) => !p.end_date && same(p.emp_id, k)) || null;
+      const fromOf = (k: string, code: string) => {
+        const p = staffRow(k); if (!p) return 0;
+        const g = grpFor(p.emp_id, String(p.section ?? ""), String(p.role ?? "")); if (!g) return 0;
+        const a = roundOf(ROUNDS, g, p.id), c = pageRoundOf(ROUNDS, g, p.id, code);
+        return Math.max(a ? new Date(a.from).getTime() : 0, c ? new Date(c.from).getTime() : 0);
+      };
+      const T0 = await allRows(db, "sop_tries", "emp_id,code,ok,at,picks,oks", "at");
+      const T = T0.filter((t: Row) => new Date(t.at).getTime() >= fromOf(String(t.emp_id).trim(), String(t.code)));
+      const setAside = T0.filter((t: Row) => verOf[t.code]).length - T.filter((t: Row) => verOf[t.code]).length;
       const miss: Record<string, number> = {}; T.forEach((t: Row) => { if (!t.ok) miss[t.code] = (miss[t.code] || 0) + 1; });
 
       // ---- the team report (16 Nov 2026): hard pages counted by PEOPLE, who needs a word, sections, and which answer was picked
@@ -441,7 +454,7 @@ Deno.serve(async (req) => {
         tries: tryAll, wrong: wrongAll, retries, quick, pages,
         people: Object.keys(perEmp).map((k) => perEmp[k]).sort((a, b) => b.miss / b.pages - a.miss / a.pages || b.wrong - a.wrong),
         sections: Object.keys(sect).map((s) => sect[s]).filter((s) => s.tries > 0).sort((a, b) => b.wrong / b.tries - a.wrong / a.tries),
-        questions, rec_since: recSince,
+        questions, rec_since: recSince, set_aside: setAside,
       };
       } catch (e) { report = null; console.error("sop report", e); }
       // the positions and people for "Start again": everyone with a list, also active people who are not on the rota.
