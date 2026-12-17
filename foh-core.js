@@ -2874,7 +2874,7 @@ async function admFbFetchAll(){
 async function admFbInboxFetchAll(){
   var all=[], from=0, PAGE=1000;
   for(;;){
-    var r=await sb.from('app_feedback_inbox').select('id,app,screen,kind,body,who,build,device,shot,created_at')
+    var r=await sb.from('app_feedback_inbox').select('id,app,screen,kind,body,who,build,device,shot,shots,created_at')
       .order('created_at',{ascending:false}).range(from, from+PAGE-1);
     if(r.error) return { data:null, error:r.error };
     var rows=r.data||[];
@@ -3518,10 +3518,15 @@ function admFbPanelHTML(){
     // through a short-lived signed link this signed-in session mints. Fetched
     // after the panel paints (admFbShotPaint) rather than blocking the render on
     // a network call — the words are the point and must never wait on a picture.
-    if(ib.shot){
-      hi+='<div style="'+lbl+'">What they were looking at</div>'
-        +'<div id="fb-shot-box" style="font-size:12px;color:#4F4535;">Loading the photo&hellip;</div>';
-      admFbShotPaint(ib.shot);
+    // Several since 17 Dec 2026 (inbox 7dda31d6): `shots` holds them all, `shot`
+    // only the first. Rows sent before that have `shot` alone.
+    var ibShots=admFbShotsOf(ib);
+    if(ibShots.length){
+      hi+='<div style="'+lbl+'">What they were looking at'+(ibShots.length>1?' &middot; '+ibShots.length+' photos':'')+'</div>'
+        +ibShots.map(function(p,i){
+          return '<div id="fb-shot-box-'+i+'" style="font-size:12px;color:#4F4535;'+(i?'margin-top:12px;':'')+'">Loading '+(ibShots.length>1?'photo '+(i+1):'the photo')+'&hellip;</div>';
+        }).join('');
+      ibShots.forEach(function(p,i){ admFbShotPaint(p,'fb-shot-box-'+i); });
     }
     if(!ib.who){
       hi+='<div style="'+hint+'">Sent without a name, so there is nobody to tell when it&rsquo;s fixed &mdash; and no status link. That was their choice to make.</div>';
@@ -3754,7 +3759,7 @@ function admInboxRowHTML(r){
       // A camera on the row, so a message that brought evidence is worth opening
       // first. Not the photo itself — forty thumbnails would turn a work list
       // into a gallery, and this screen is read at a glance.
-      + (r.shot?'<span title="Has a photo" style="font-size:12px;color:#4F4535;">&#128247;</span>':'')
+      + (function(n){ return n?'<span title="'+(n>1?'Has '+n+' photos':'Has a photo')+'" style="font-size:12px;color:#4F4535;white-space:nowrap;">&#128247;'+(n>1?n:'')+'</span>':''; })(admFbShotsOf(r).length)
       + admFbAskMark(r.id, st)
       +'<span style="color:#4F4535;white-space:nowrap;">'+admEsc((r.who||'Anonymous').split(' ')[0])+' &middot; '+admEsc(app)+'</span>'
       +'<span style="white-space:nowrap;color:'+(st==='ok'?'#2E6B34':(st==='open'?'#8A2A1A':'#9c8a72'))+';">'+admFbStateLabel('inbox',r.id,true)+'</span>'
@@ -3860,22 +3865,30 @@ function admInboxSetApp(a){ state.fbInboxApp=a; state.fbSel=null; renderMain(); 
 // bucket is private on purpose (a photo can hold a roster, a guest name, a
 // payslip), so this is the ONLY way the image is reachable — and only for
 // someone already signed in to the app.
-async function admFbShotPaint(path){
+// Every photo path on an inbox row, first one first. `shots` (17 Dec 2026) when
+// the sender attached several; otherwise the single `shot` older rows carry.
+function admFbShotsOf(r){
+  if(!r) return [];
+  if(Array.isArray(r.shots) && r.shots.length) return r.shots.filter(Boolean);
+  return r.shot ? [r.shot] : [];
+}
+async function admFbShotPaint(path, boxId){
+  boxId=boxId||'fb-shot-box';
   setTimeout(async function(){
-    var box=document.getElementById('fb-shot-box'); if(!box) return;
+    var box=document.getElementById(boxId); if(!box) return;
     try{
       var r=await sb.storage.from('feedback-shots').createSignedUrl(path, 3600);
       if(r.error) throw r.error;
       var u=r.data && r.data.signedUrl;
       if(!u) throw new Error('no link came back');
-      box=document.getElementById('fb-shot-box'); if(!box) return;   // panel may have closed while we waited
+      box=document.getElementById(boxId); if(!box) return;   // panel may have closed while we waited
       // Opens full size in a new tab: a screenshot of a spreadsheet is unreadable
       // at panel width, and that is exactly the kind of thing they photograph.
       box.innerHTML='<a href="'+admEsc(u)+'" target="_blank" rel="noopener" title="Open it full size">'
         +'<img src="'+admEsc(u)+'" alt="What they were looking at" style="max-width:100%;border-radius:9px;border:1px solid #e3d5c2;display:block;">'
         +'</a><div style="font-size:11px;color:#4F4535;margin-top:5px;">Tap to open it full size. The link is temporary &mdash; the picture is not public.</div>';
     }catch(err){
-      box=document.getElementById('fb-shot-box'); if(!box) return;
+      box=document.getElementById(boxId); if(!box) return;
       box.innerHTML='<span style="color:#8A2A1A;">Couldn&rsquo;t load the photo &mdash; '
         +admEsc(String(err&&err.message||err).slice(0,80))+'</span>';
     }
@@ -3898,7 +3911,8 @@ async function admInboxDelete(id){
     // And the photo, or the image outlives the words it belonged to in a bucket
     // nobody ever looks in. Best-effort and last: the message is already gone, so
     // a storage hiccup must not report the delete as failed when it succeeded.
-    if(r.shot){ try{ await sb.storage.from('feedback-shots').remove([r.shot]); }catch(e){} }
+    var rShots=admFbShotsOf(r);
+    if(rShots.length){ try{ await sb.storage.from('feedback-shots').remove(rShots); }catch(e){} }
     toast('Deleted');
   }catch(err){
     var m=String(err&&err.message||err);
