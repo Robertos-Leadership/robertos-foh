@@ -672,6 +672,19 @@ function peToday(){ return localISO(new Date()); }
 function peMonthKey(d){ return String(d).slice(0,7); }
 function peDishById(id){ for(var i=0;i<peState.dishes.length;i++) if(peState.dishes[i].id===id) return peState.dishes[i]; return null; }
 function peBevById(id){ for(var i=0;i<peState.bevs.length;i++) if(peState.bevs[i].id===id) return peState.bevs[i]; return null; }
+// Aperitivo drinks (Giorgia, 17 Dec 2026): a group that takes neither a package nor
+// drinks a la carte, but a short list of aperitivo options. They are ordinary rows of
+// event_bev_packages tagged section='aperitivo', so price, totals and every document
+// read them exactly like a package. A row with no section is a package, as before.
+function peBevIsAper(b){ return !!b && b.section==='aperitivo'; }
+// Options for a beverage <select>: packages first, then the aperitivo drinks in their
+// own group so the two can never be confused. `opt` renders one <option>.
+function peBevOptGroups(list, opt){
+  var pk = list.filter(function(b){ return !peBevIsAper(b); }), ap = list.filter(peBevIsAper);
+  if(!ap.length) return pk.map(opt).join('');
+  return (pk.length?'<optgroup label="Beverage packages">'+pk.map(opt).join('')+'</optgroup>':'')+
+    '<optgroup label="Aperitivo drinks">'+ap.map(opt).join('')+'</optgroup>';
+}
 // A booking can carry TWO beverage packages: one with alcohol and one alcohol-free,
 // on the same hours (Eva, 26 Oct 2026). The second only exists beside a first one,
 // so every "does this booking have a beverage?" test still reads bev_package_id.
@@ -3685,7 +3698,7 @@ function peRenderEvent(){
     '<div style="margin-top:8px"><select class="pe-in" id="pe-f-bev_package_id" onchange="peSetBeverage(\''+e.id+'\',this.value)"'+(ce?'':' disabled')+'>'+
       '<option value=""'+(!e.bev_package_id && !bevIsDry?' selected':'')+'>No beverage package</option>'+
       '<option value="dry"'+(bevIsDry?' selected':'')+'>No alcohol — soft drinks &amp; water</option>'+
-      bevOpts.map(function(b){ return '<option value="'+b.id+'"'+(e.bev_package_id===b.id?' selected':'')+'>'+peEsc(b.name)+' — '+(b.duration_hours?b.duration_hours+'h — ':'')+(b.price_pp!=null?'AED '+peMoney(b.price_pp)+'/guest':'price on the proposal')+(b.non_alcoholic?' · alcohol-free':'')+(b.active===false?' (retired)':'')+'</option>'; }).join('')+
+      peBevOptGroups(bevOpts, function(b){ return '<option value="'+b.id+'"'+(e.bev_package_id===b.id?' selected':'')+'>'+peEsc(b.name)+' — '+(b.duration_hours?b.duration_hours+'h — ':'')+(b.price_pp!=null?'AED '+peMoney(b.price_pp)+'/guest':'price on the proposal')+(b.non_alcoholic?' · alcohol-free':'')+(b.active===false?' (retired)':'')+'</option>'; })+
     '</select>'+
     (bevIsDry
       ? '<div style="font-size:12px;color:#8A2A1A;background:#FBE9E7;border-radius:8px;padding:8px 10px;margin-top:8px">No alcohol will be served — this is stated on every document and the beverage charge is AED 0.</div>'
@@ -4770,7 +4783,7 @@ function peBev2CardHTML(e, ce){
   return '<div style="margin-top:12px"><div class="pe-lbl">Second package — '+kindWord+', same '+(first.duration_hours?first.duration_hours+' hours':'hours')+'</div>'+
     '<select class="pe-in" id="pe-f-bev_package_id_2" onchange="peSetBeverage2(\''+e.id+'\',this.value)"'+(ce?'':' disabled')+'>'+
       '<option value=""'+(cur?'':' selected')+'>No second package</option>'+
-      fits.map(function(b){ return '<option value="'+b.id+'"'+(cur&&cur.id===b.id?' selected':'')+'>'+peEsc(b.name)+' — '+(b.duration_hours?b.duration_hours+'h — ':'')+(b.price_pp!=null?'AED '+peMoney(b.price_pp)+'/guest':'price on the proposal')+(b.non_alcoholic?' · alcohol-free':'')+(b.active===false?' (retired)':'')+'</option>'; }).join('')+
+      peBevOptGroups(fits, function(b){ return '<option value="'+b.id+'"'+(cur&&cur.id===b.id?' selected':'')+'>'+peEsc(b.name)+' — '+(b.duration_hours?b.duration_hours+'h — ':'')+(b.price_pp!=null?'AED '+peMoney(b.price_pp)+'/guest':'price on the proposal')+(b.non_alcoholic?' · alcohol-free':'')+(b.active===false?' (retired)':'')+'</option>'; })+
     '</select>'+
     (cur ? '<div style="font-size:11.5px;color:#4F4535;margin-top:6px">'+peEsc(cur.includes||'')+'</div>' : '')+
     '</div>';
@@ -6502,10 +6515,15 @@ function peRenderChefCorner(){
 }
 function peRenderBevCorner(){
   var h = peHeader('bev');
-  var nBev = peState.bevs.filter(function(b){ return b.active!==false; }).length;
+  var live = peState.bevs.filter(function(b){ return b.active!==false; });
+  var nBev = live.filter(function(b){ return !peBevIsAper(b); }).length, nAp = live.filter(peBevIsAper).length;
   h += peRoom('bev', 'Beverage corner',
-    nBev ? (nBev + ' package' + (nBev===1?'':'s')) : 'Beverage packages',
-    'Manuel\u2019s home: beverage packages for events \u2014 name, hours, price per guest and what\u2019s included.');
+    (nBev || nAp) ? (nBev + ' package' + (nBev===1?'':'s') + (nAp ? ' \u00b7 ' + nAp + ' aperitivo' : '')) : 'Beverage packages',
+    'Manuel\u2019s home: beverage packages and aperitivo drinks for events \u2014 name, hours, price per guest and what\u2019s included.');
+  var bt = peState.bevTab==='aperitivo' ? 'aperitivo' : 'package';
+  h += '<div class="pe-tabs" style="margin-bottom:12px">'+[['package','Packages'],['aperitivo','Aperitivo drinks']].map(function(t){
+    return '<span class="pe-tab'+(bt===t[0]?' on':'')+'" onclick="peState.bevTab=\''+t[0]+'\';peState.editBevId=null;peState.bevPdf=null;renderMain()">'+t[1]+'</span>';
+  }).join('')+'</div>';
   h += peRenderBevLib();
   return h+PE_FOOT;
 }
@@ -8667,8 +8685,9 @@ function peMpBevCardHTML(bevs){
   var h = '';
   h += '<div class="pe-card"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap"><b style="color:#400207">Beverage packages</b>'+peSelLinks('bev')+'</div>'+
     '<div style="font-size:11px;color:#4F4535;margin:2px 0 8px">Guest prices only — costs never leave the Beverage corner.</div>'+
-    (bevs.length?bevs.map(function(b){
-      return '<div class="pe-dishrow"><span><label style="cursor:pointer"><input type="checkbox" class="pe-mp-check" data-kind="bev" data-key="'+b.id+'" onchange="peMpCount()" style="accent-color:#400207;margin-right:8px;vertical-align:-2px">'+
+    (bevs.length?bevs.slice().sort(function(a,b){ return (peBevIsAper(a)?1:0)-(peBevIsAper(b)?1:0); }).map(function(b, i, arr){
+      var head = (peBevIsAper(b) && (i===0 || !peBevIsAper(arr[i-1]))) ? '<div class="pe-lbl" style="margin-top:10px">Aperitivo drinks</div>' : '';
+      return head+'<div class="pe-dishrow"><span><label style="cursor:pointer"><input type="checkbox" class="pe-mp-check" data-kind="bev" data-key="'+b.id+'" onchange="peMpCount()" style="accent-color:#400207;margin-right:8px;vertical-align:-2px">'+
         '<b>'+peEsc(b.name)+'</b>'+(b.duration_hours?' · '+b.duration_hours+'h':'')+(b.price_pp!=null?' · AED '+peMoney(b.price_pp)+' / guest':' · price on the proposal')+'</label><br>'+
         '<span style="font-size:11px;color:#4F4535">'+peEsc(b.includes||'')+'</span></span>'+
         (b.pdf?'<span style="display:flex;gap:6px;flex-shrink:0"><button class="pe-btn sec sm" onclick="window.open(\''+b.pdf+'\',\'_blank\')">Open PDF</button></span>':'')+'</div>';
@@ -10377,18 +10396,20 @@ async function peToggleSetMenu(id, active){
   renderMain();
 }
 function peRenderBevLib(){
+  var ap = peState.bevTab==='aperitivo';
   var ed = peState.editBevId==='new' ? {} : (peState.editBevId ? peBevById(peState.editBevId)||{} : null);
   var curPdf = ed ? (peState.bevPdf || ed.pdf || null) : null;
   var h = '';
+  if(ap) h += '<div style="font-size:12px;color:#4F4535;margin-bottom:10px">For a group that takes neither a package nor drinks \u00e0 la carte. Each option shows on the event\u2019s Beverage list under \u201cAperitivo drinks\u201d.</div>';
   if(ed){
-    h += '<div class="pe-card"><b style="color:#400207">'+(ed.id?'Edit package':'Add a beverage package')+'</b>'+
+    h += '<div class="pe-card"><b style="color:#400207">'+(ed.id?(ap?'Edit aperitivo option':'Edit package'):(ap?'Add an aperitivo option':'Add a beverage package'))+'</b>'+
       '<div class="pe-grid3" style="margin-top:10px">'+
-      '<div style="grid-column:1/3"><div class="pe-lbl">Package name</div><input class="pe-in" id="pe-b-name" value="'+peEsc(ed.name||'')+'"></div>'+
-      '<div><div class="pe-lbl">Hours (blank if per-drink)</div><input class="pe-in" id="pe-b-duration_hours" type="number" step="0.5" value="'+peEsc(ed.duration_hours!=null?ed.duration_hours:(ed.id?'':3))+'"></div>'+
+      '<div style="grid-column:1/3"><div class="pe-lbl">'+(ap?'Aperitivo name':'Package name')+'</div><input class="pe-in" id="pe-b-name" value="'+peEsc(ed.name||'')+'"'+(ap?' placeholder="Aperitivo \u2014 1 drink each"':'')+'></div>'+
+      '<div><div class="pe-lbl">Hours (blank if per-drink)</div><input class="pe-in" id="pe-b-duration_hours" type="number" step="0.5" value="'+peEsc(ed.duration_hours!=null?ed.duration_hours:(ed.id||ap?'':3))+'"></div>'+
       '</div><div class="pe-grid2" style="margin-top:8px">'+
       '<div><div class="pe-lbl">Price / guest (AED)</div><input class="pe-in" id="pe-b-price_pp" type="number" value="'+peEsc(ed.price_pp!=null?ed.price_pp:'')+'"></div>'+
       '<div><div class="pe-lbl">Cost / guest (AED) — our cost, never shown to clients</div><input class="pe-in" id="pe-b-cost_pp" type="number" step="0.01" value="'+peEsc(ed.cost_pp!=null?ed.cost_pp:'')+'"></div>'+
-      '</div><div style="margin-top:8px"><div class="pe-lbl">Includes</div><input class="pe-in" id="pe-b-includes" value="'+peEsc(ed.includes||'')+'" placeholder="House wine, beers, soft drinks, water"></div>'+
+      '</div><div style="margin-top:8px"><div class="pe-lbl">'+(ap?'The aperitivo drinks the guest chooses from':'Includes')+'</div><input class="pe-in" id="pe-b-includes" value="'+peEsc(ed.includes||'')+'" placeholder="'+(ap?'Aperol spritz \u00b7 Negroni \u00b7 Bellini \u00b7 Hugo \u00b7 alcohol-free spritz':'House wine, beers, soft drinks, water')+'"></div>'+
       '<div style="margin-top:10px;background:#F4EEE1;border:1px dashed #C9B48E;border-radius:10px;padding:11px">'+
         '<div class="pe-lbl" style="color:#574232">Designed PDF for guests (optional)</div>'+
         '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px">'+
@@ -10406,15 +10427,16 @@ function peRenderBevLib(){
       (ed.id?'<button class="pe-btn sec" style="margin-left:auto;color:#B00020;border-color:#B00020" onclick="peToggleBev(\''+ed.id+'\','+(ed.active===false?'true':'false')+')">'+(ed.active===false?'Reactivate':'Retire package')+'</button>':'')+
       '</div></div>';
   } else {
-    h += '<div style="margin-bottom:10px"><button class="pe-btn" onclick="peState.editBevId=\'new\';peState.bevPdf=null;renderMain()">+ Add a beverage package</button></div>';
+    h += '<div style="margin-bottom:10px"><button class="pe-btn" onclick="peState.editBevId=\'new\';peState.bevPdf=null;renderMain()">'+(ap?'+ Add an aperitivo option':'+ Add a beverage package')+'</button></div>';
   }
-  h += '<div class="pe-card">'+(peState.bevs.length?peState.bevs.map(function(b){
+  var shown = peState.bevs.filter(function(b){ return ap ? peBevIsAper(b) : !peBevIsAper(b); });
+  h += '<div class="pe-card">'+(shown.length?shown.map(function(b){
     var pour = (b.cost_pp!=null && Number(b.price_pp)>0) ? Math.round(Number(b.cost_pp)/Number(b.price_pp)*100) : null;
     return '<div class="pe-dishrow" style="opacity:'+(b.active===false?.45:1)+'"><span><b>'+peEsc(b.name)+'</b> · '+(b.duration_hours?b.duration_hours+'h · ':'')+(b.price_pp!=null?'AED '+peMoney(b.price_pp)+'/guest':'price on the proposal')+
       (pour!=null?' · <span style="color:'+(pour>=30?'#B00020':'#2E6B34')+'">cost AED '+peMoney(b.cost_pp)+' → '+pour+'%</span>':' · <span style="color:#544418">no cost yet</span>')+
       '<br><span style="font-size:11px;color:#4F4535">'+peEsc(b.includes||'')+'</span>'+(b.pdf?' <span style="font-size:11px;color:#2E6B34">· PDF ✓</span>':'')+'</span>'+
       '<button class="pe-btn sec sm" onclick="peState.editBevId=\''+b.id+'\';peState.bevPdf=null;renderMain()">Edit</button></div>';
-  }).join(''):'<div style="font-size:12px;color:#4F4535">No packages yet.</div>')+'</div>';
+  }).join(''):'<div style="font-size:12px;color:#4F4535">'+(ap?'No aperitivo options yet \u2014 add the first one above.':'No packages yet.')+'</div>')+'</div>';
   return h;
 }
 // Upload a designed beverage-package PDF. Reuses the same event-menus bucket as
@@ -10463,6 +10485,9 @@ async function peSaveBev(id){
   var row = { name:g('name'), duration_hours:g('duration_hours')?Number(g('duration_hours')):null,
               price_pp:g('price_pp')?Number(g('price_pp')):null, cost_pp:g('cost_pp')?Number(g('cost_pp')):null,
               includes:g('includes')||null, non_alcoholic: naEl?!!naEl.checked:false, pdf:pdfUrl, created_by:peActor() };
+  // A new row belongs to the tab it was added on; an edited row keeps its own section.
+  var sect = existing ? (existing.section || 'package') : (peState.bevTab==='aperitivo' ? 'aperitivo' : 'package');
+  if(sect==='aperitivo' || (existing && existing.section)) row.section = sect;
   async function saveRow(rr){
     return id ? await sb.from('event_bev_packages').update(rr).eq('id', id).select().single()
               : await sb.from('event_bev_packages').insert(rr).select().single();
@@ -10472,6 +10497,10 @@ async function peSaveBev(id){
   // never breaks before the SQL is run, and name exactly what's missing.
   if(r.error && /non_alcoholic/.test(String(r.error.message||''))){
     delete row.non_alcoholic; r = await saveRow(row);
+  }
+  // Never save an aperitivo option as a package: if the column is missing, stop and say so.
+  if(r.error && /\bsection\b/.test(String(r.error.message||''))){
+    peToast('NOT saved \u2014 aperitivo drinks need foh-events-bev-aperitivo.sql run first.', true); return;
   }
   if(r.error && /\bpdf\b/.test(String(r.error.message||''))){
     delete row.pdf; r = await saveRow(row);
@@ -10483,7 +10512,7 @@ async function peSaveBev(id){
   }
   if(r.error || !r.data){ peToast('NOT saved — '+String(r.error&&r.error.message||'').slice(0,100), true); return; }
   if(id){ peState.bevs = peState.bevs.map(function(b){ return b.id===id ? r.data : b; }); } else peState.bevs.push(r.data);
-  peState.editBevId = null; peState.bevPdf = null; peToast('Beverage package saved ✓'); renderMain();
+  peState.editBevId = null; peState.bevPdf = null; peToast(peBevIsAper(r.data)?'Aperitivo option saved ✓':'Beverage package saved ✓'); renderMain();
 }
 async function peToggleBev(id, active){
   var on = (active==='true'||active===true);
@@ -10739,7 +10768,7 @@ function peRenderWizard(){
     '<select class="pe-in" onchange="peWizSet(\'bev\',this.value)"><option value="" '+(peWiz.bev===''?'selected':'')+'>Choose…</option>'+
     '<option value="none"'+(peWiz.bev==='none'?' selected':'')+'>No beverage package — whole budget on food</option>'+
     '<option value="dry"'+(peWiz.bev==='dry'?' selected':'')+'>No alcohol — soft drinks &amp; water (beverage charge AED 0)</option>'+
-    bevs.map(function(b){ return '<option value="'+b.id+'"'+(peWiz.bev===b.id?' selected':'')+'>'+peEsc(b.name)+(b.duration_hours?' — '+b.duration_hours+'h':'')+(b.price_pp!=null?' — AED '+peMoney(b.price_pp)+'/guest':' — price on the proposal')+(b.non_alcoholic?' · alcohol-free':'')+'</option>'; }).join('')+
+    peBevOptGroups(bevs, function(b){ return '<option value="'+b.id+'"'+(peWiz.bev===b.id?' selected':'')+'>'+peEsc(b.name)+(b.duration_hours?' — '+b.duration_hours+'h':'')+(b.price_pp!=null?' — AED '+peMoney(b.price_pp)+'/guest':' — price on the proposal')+(b.non_alcoholic?' · alcohol-free':'')+'</option>'; })+
     '</select></div>'+
     '<div style="margin-top:8px"><div class="pe-lbl">The guest doesn’t want… (tap to exclude)</div>'+
     PE_WIZ_EXCL.map(function(x){
@@ -11014,7 +11043,7 @@ function peRenderGuided(){
       '<select class="pe-in" onchange="peGuideSet(\'bevId\',this.value)">'+
       '<option value=""'+(g.bevId===''?' selected':'')+'>No beverage package</option>'+
       '<option value="dry"'+(g.bevId==='dry'?' selected':'')+'>No alcohol — soft drinks &amp; water</option>'+
-      bevs.map(function(b){ return '<option value="'+b.id+'"'+(g.bevId===b.id?' selected':'')+'>'+peEsc(b.name)+(b.duration_hours?' — '+b.duration_hours+'h':'')+(b.price_pp!=null?' — AED '+peMoney(b.price_pp)+'/guest':' — price on the proposal')+(b.non_alcoholic?' · alcohol-free':'')+'</option>'; }).join('')+'</select></div>';
+      peBevOptGroups(bevs, function(b){ return '<option value="'+b.id+'"'+(g.bevId===b.id?' selected':'')+'>'+peEsc(b.name)+(b.duration_hours?' — '+b.duration_hours+'h':'')+(b.price_pp!=null?' — AED '+peMoney(b.price_pp)+'/guest':' — price on the proposal')+(b.non_alcoholic?' · alcohol-free':'')+'</option>'; })+'</select></div>';
   } else {
     // Food is only "ready" if a package or set menu was actually chosen. If she
     // picked "build myself" (or nothing), there is NO menu yet — she must build it
