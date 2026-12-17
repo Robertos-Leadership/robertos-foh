@@ -10422,7 +10422,7 @@ function peRenderBevLib(){
       '</div>'+
       '<div style="margin-top:10px"><label style="font-size:12.5px;color:#6B4A33;cursor:pointer;display:inline-flex;align-items:center;gap:7px"><input type="checkbox" id="pe-b-non_alcoholic" '+(ed.non_alcoholic?'checked':'')+' style="accent-color:#400207"> Alcohol-free package (soft drinks / mocktails only) — can be offered on a dry event</label></div>'+
       '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">'+
-      '<button class="pe-btn" onclick="peSaveBev(\''+(ed.id||'')+'\')">Save package</button>'+
+      '<button class="pe-btn" onclick="peSaveBev(\''+(ed.id||'')+'\')">'+(ap?'Save aperitivo option':'Save package')+'</button>'+
       '<button class="pe-btn sec" onclick="peState.editBevId=null;peState.bevPdf=null;renderMain()">Cancel</button>'+
       (ed.id?'<button class="pe-btn sec" style="margin-left:auto;color:#B00020;border-color:#B00020" onclick="peToggleBev(\''+ed.id+'\','+(ed.active===false?'true':'false')+')">'+(ed.active===false?'Reactivate':'Retire package')+'</button>':'')+
       '</div></div>';
