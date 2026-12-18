@@ -3100,7 +3100,9 @@ function peCalTidyList(){ return peState.events.filter(peNoDetailsPast); }
 function peCalTidyRow(e, removed){
   var pm = peStatusMeta(e.status);
   var lr = (peState.lostReasons||{})[e.id];
-  return '<div class="pe-dishrow" style="align-items:center;gap:10px">'+
+  // Its own row style, not .pe-dishrow: that one is a two-column grid and put the
+  // pill on a line of its own, stretched across the panel.
+  return '<div style="display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid rgba(107,31,42,.1)">'+
     (removed ? '' : '<input type="checkbox" class="pe-tidy-ck" value="'+e.id+'" checked style="accent-color:#400207;width:18px;height:18px;flex:none" onchange="peCalTidyCount()">')+
     '<span style="flex:1;font-size:12.5px;color:#2C1810;line-height:1.35"><b>'+peEsc(e.client_name||e.company||'Unnamed')+'</b>'+
       ' · '+peEsc(peDLabel(e.event_date))+(e.guests?' · '+e.guests+' guests':'')+
@@ -3108,7 +3110,7 @@ function peCalTidyRow(e, removed){
       (removed && e.removed_by ? '<br><span style="font-size:11px;color:#4F4535">Taken off by '+peEsc(e.removed_by)+'</span>' : '')+'</span>'+
     (removed
       ? '<button class="pe-btn sec sm" onclick="peCalRestore(\''+e.id+'\')">Put back</button>'
-      : '<span class="pe-pill '+pm.pill+'">'+peEsc(peStatusLabel(e))+'</span>')+
+      : '<span class="pe-pill '+pm.pill+'" style="flex:none;white-space:nowrap">'+peEsc(peStatusLabel(e))+'</span>')+
     '</div>';
 }
 function peCalTidy(){
