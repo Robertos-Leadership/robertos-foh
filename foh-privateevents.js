@@ -892,7 +892,12 @@ async function peLoadAll(force){
     // more. See setMenusOk below.
     var bad = [res[0],res[1],res[2],res[3],res[4]].find(function(r){ return r.error; });
     if(bad) throw bad.error;
-    peState.events = res[0].data||[];
+    // Giorgia, 18 Dec 2026: bookings taken off the calendar ("Tidy the calendar") are
+    // set aside HERE, once, so every screen - list, calendar, reports, pipeline,
+    // clash check - stops seeing them without each one having to remember to.
+    // Nothing is deleted: they wait in peState.removed and can be put back.
+    peState.removed = (res[0].data||[]).filter(function(e){ return !!e.removed_at; });
+    peState.events = (res[0].data||[]).filter(function(e){ return !e.removed_at; });
     peState.items = {};
     (res[1].data||[]).forEach(function(it){ (peState.items[it.event_id]=peState.items[it.event_id]||[]).push(it); });
     peState.dishes = res[2].data||[];
@@ -3008,6 +3013,7 @@ function peRenderCalendar(){
     '<label style="font-size:12px;color:#6E5844;display:flex;align-items:center;gap:6px">'+
       '<input type="checkbox" id="pe-cal-money" style="accent-color:#400207">Include the money</label>'+
     '<span style="font-size:11px;color:#574232">Landscape A4 · names, guests, time and area</span>'+
+    (peCanEdit() ? '<button class="pe-btn sec sm" onclick="peCalTidy()" title="Past bookings with no phone and no email">Tidy the calendar'+(peCalTidyList().length?' ('+peCalTidyList().length+')':'')+'</button>' : '')+
     '<button class="pe-btn sm" style="margin-left:auto" onclick="peHlOpen(null)">&#9733; Add to kitchen home</button></div>';
   // colour legend — a tidy card so the meaning of each colour is always in view
   var legend = [['sent','Proposal sent'],['confirmed','Confirmed'],['deposit','Deposit paid'],['draft','Draft'],['hold','On hold'],['done','Done'],['lost','Lost']];
@@ -3071,6 +3077,103 @@ function peRenderCalendar(){
   h += peHlStrip();
   h += peLeadsStrip();
   return h+PE_FOOT;
+}
+// ── Tidy the calendar ──────────────────────────────────────────────────────
+// Giorgia, 18 Dec 2026 (Send feedback): "many events in the calendar from the
+// past that has been marked as lost, but they were just inquiries that Eva was
+// uploading as 'Events' with no contact number or email ... add a button allowing
+// us to re-organize the calendar and cancel the events with no details".
+// They are not lost bookings - nobody was ever there to lose - so they sat on the
+// calendar and in the lost count. This takes them OFF: removed_at is stamped on
+// the row, the loader sets it aside (peLoadAll), and every screen stops seeing
+// it. Nothing is deleted - the lost reason and history stay on the row, and each
+// one can be put back from the same panel. Only bookings that are in the PAST,
+// have NO phone and NO email, and never went ahead (not confirmed, deposit paid
+// or done) are offered: a real event with a missing number is still a real event.
+function peNoDetailsPast(e){
+  if(!e || !e.event_date) return false;
+  if(String(e.event_date).slice(0,10) >= peToday()) return false;
+  if(['confirmed','deposit','done'].indexOf(e.status) >= 0) return false;
+  return !String(e.contact_email||'').trim() && !String(e.contact_phone||'').trim();
+}
+function peCalTidyList(){ return peState.events.filter(peNoDetailsPast); }
+function peCalTidyRow(e, removed){
+  var pm = peStatusMeta(e.status);
+  var lr = (peState.lostReasons||{})[e.id];
+  return '<div class="pe-dishrow" style="align-items:center;gap:10px">'+
+    (removed ? '' : '<input type="checkbox" class="pe-tidy-ck" value="'+e.id+'" checked style="accent-color:#400207;width:18px;height:18px;flex:none" onchange="peCalTidyCount()">')+
+    '<span style="flex:1;font-size:12.5px;color:#2C1810;line-height:1.35"><b>'+peEsc(e.client_name||e.company||'Unnamed')+'</b>'+
+      ' · '+peEsc(peDLabel(e.event_date))+(e.guests?' · '+e.guests+' guests':'')+
+      (lr && !removed ? '<br><span style="font-size:11px;color:#4F4535">'+peEsc(lr)+'</span>' : '')+
+      (removed && e.removed_by ? '<br><span style="font-size:11px;color:#4F4535">Taken off by '+peEsc(e.removed_by)+'</span>' : '')+'</span>'+
+    (removed
+      ? '<button class="pe-btn sec sm" onclick="peCalRestore(\''+e.id+'\')">Put back</button>'
+      : '<span class="pe-pill '+pm.pill+'">'+peEsc(peStatusLabel(e))+'</span>')+
+    '</div>';
+}
+function peCalTidy(){
+  if(!peCanEdit()){ peToast('View only — ask Sophie, Ouafaa or Francesco to make changes', true); return; }
+  if(!peState.lostReasons) peLoadLostReasons().then(function(){ if(document.getElementById('pe-tidy')) peCalTidy(); });
+  var old = document.querySelector('.pe-modal-bg'); if(old) old.remove();
+  var list = peCalTidyList();
+  var gone = (peState.removed||[]).slice().sort(function(a,b){ return String(b.removed_at).localeCompare(String(a.removed_at)); });
+  var bg = document.createElement('div'); bg.className='pe-modal-bg';
+  bg.addEventListener('click', function(ev){ if(ev.target===bg) bg.remove(); });
+  bg.innerHTML = '<div class="pe-modal" id="pe-tidy" style="max-width:520px;max-height:86vh;overflow:auto">'+
+    '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><b style="color:#400207">Tidy the calendar</b><span class="pe-x" onclick="this.closest(\'.pe-modal-bg\').remove()">✕</span></div>'+
+    '<div style="font-size:12px;color:#4F4535;margin-bottom:10px">Past bookings with no phone and no email. Take them off and they leave the calendar, the lists and the lost figures. Nothing is deleted — you can put them back here.</div>'+
+    (list.length
+      ? list.map(function(e){ return peCalTidyRow(e,false); }).join('')+
+        '<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="pe-btn" id="pe-tidy-go" onclick="peCalRemoveTicked()">Take '+list.length+' off the calendar</button>'+
+        '<button class="pe-btn sec" onclick="this.closest(\'.pe-modal-bg\').remove()">Not now</button></div>'
+      : '<div style="font-size:12.5px;color:#4F4535;padding:8px 0">Nothing to tidy — every past booking has a phone or an email.</div>')+
+    (gone.length
+      ? '<div style="margin-top:16px;padding-top:10px;border-top:1px solid rgba(107,31,42,.15)"><b style="font-size:12.5px;color:#400207">Taken off ('+gone.length+')</b>'+
+        gone.map(function(e){ return peCalTidyRow(e,true); }).join('')+'</div>'
+      : '')+
+    '</div>';
+  document.body.appendChild(bg);
+}
+function peCalTidyCount(){
+  var n = document.querySelectorAll('.pe-tidy-ck:checked').length;
+  var b = document.getElementById('pe-tidy-go'); if(!b) return;
+  b.textContent = n ? 'Take '+n+' off the calendar' : 'Tick the ones to take off';
+  b.disabled = !n;
+}
+async function peCalRemoveTicked(){
+  if(!peCanEdit()){ peToast('View only — ask Sophie, Ouafaa or Francesco to make changes', true); return; }
+  var ids = Array.prototype.map.call(document.querySelectorAll('.pe-tidy-ck:checked'), function(x){ return x.value; })
+    .filter(function(id){ return peNoDetailsPast(peEvById(id)); });
+  if(!ids.length) return;
+  var b = document.getElementById('pe-tidy-go'); if(b){ b.disabled = true; b.textContent = 'Taking them off…'; }
+  var now = new Date().toISOString(), who = peActor();
+  var r = await sb.from('events_desk').update({removed_at:now, removed_by:who}).in('id', ids).select('id');
+  if(r.error){ peToast('Could not take them off — check connection and try again', true); peCalTidy(); return; }
+  // Only move what the database actually changed - a row it did not touch stays put.
+  var done = {}; (r.data||[]).forEach(function(x){ done[x.id] = 1; });
+  peState.removed = peState.removed || [];
+  peState.events = peState.events.filter(function(e){
+    if(!done[e.id]) return true;
+    e.removed_at = now; e.removed_by = who; peState.removed.push(e); return false;
+  });
+  var n = Object.keys(done).length;
+  sb.from('event_log').insert(Object.keys(done).map(function(id){
+    return {event_id:id, action:'removed', detail:'Taken off the calendar — no phone or email (Tidy the calendar)', actor:who};
+  })).then(function(){});
+  renderMain(); peCalTidy();
+  peToast(n+' taken off the calendar ✓ — put any back from Tidy the calendar');
+}
+async function peCalRestore(id){
+  if(!peCanEdit()){ peToast('View only — ask Sophie, Ouafaa or Francesco to make changes', true); return; }
+  var e = (peState.removed||[]).find(function(x){ return x.id===id; }); if(!e) return;
+  var r = await sb.from('events_desk').update({removed_at:null, removed_by:null}).eq('id', id).select('id');
+  if(r.error || !(r.data||[]).length){ peToast('Could not put it back — check connection and try again', true); return; }
+  peState.removed = peState.removed.filter(function(x){ return x.id!==id; });
+  e.removed_at = null; e.removed_by = null; peState.events.push(e);
+  peState.events.sort(function(a,b){ return String(a.event_date||'9999').localeCompare(String(b.event_date||'9999')); });
+  sb.from('event_log').insert({event_id:id, action:'restored', detail:'Put back on the calendar', actor:peActor()}).then(function(){});
+  renderMain(); peCalTidy();
+  peToast('Put back on the calendar ✓');
 }
 // ── On the kitchen home screen ──────────────────────────────────────────────
 // Danilo, 4 Sep 2026: "next week Netflix wants to come and try the event menu for

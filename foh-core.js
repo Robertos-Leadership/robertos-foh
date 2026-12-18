@@ -523,7 +523,7 @@ async function fohLoadHubStats(){
     }
   }catch(e){}
   try{
-    var pe = await sb.from('events_desk').select('event_date,status,client_name,company,time_from,area,guests').in('status',['draft','sent','confirmed','deposit']).limit(200);
+    var pe = await sb.from('events_desk').select('event_date,status,client_name,company,time_from,area,guests').in('status',['draft','sent','confirmed','deposit']).is('removed_at',null).limit(200);
     if(!pe.error && pe.data){
       var openN = pe.data.length;
       var todayISO = localISO(new Date());
