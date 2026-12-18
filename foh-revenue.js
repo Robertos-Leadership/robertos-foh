@@ -1254,9 +1254,9 @@ function revRenderMonth(){
   // by area & daypart (only once daypart data is entered)
   var anyDP=(area.rlNet+area.rdNet+area.llNet+area.ldNet+area.rlCov+area.rdCov+area.llCov+area.ldCov)>0;
   if(anyDP){
-    function drow(name,net,cov){ return '<tr><td class="rev-day">'+name+'</td><td>'+revMoney(net)+'</td><td>'+cov+'</td><td>'+(cov?revMoney(net/cov).replace('AED ',''):'—')+'</td></tr>'; }
+    function drow(name,net,cov){ return '<tr><td class="rev-day">'+name+'</td><td>'+revMoney(net)+'</td><td>'+share(net)+'</td><td>'+cov+'</td><td>'+(cov?revMoney(net/cov).replace('AED ',''):'—')+'</td></tr>'; }
     h.push('<div class="rev-section-h">By area &amp; daypart (MTD)</div>');
-    h.push('<div class="rev-grid-wrap"><table class="rev-grid"><thead><tr><th>Area · daypart</th><th>Revenue</th><th>Covers</th><th>Avg / cover</th></tr></thead><tbody>');
+    h.push('<div class="rev-grid-wrap"><table class="rev-grid"><thead><tr><th>Area · daypart</th><th>Revenue</th><th>Share</th><th>Covers</th><th>Avg / cover</th></tr></thead><tbody>');
     h.push(drow('Restaurant · Lunch',area.rlNet,area.rlCov));
     h.push(drow('Restaurant · Dinner',area.rdNet,area.rdCov));
     h.push(drow('Scala · Lunch',area.llNet,area.llCov));
