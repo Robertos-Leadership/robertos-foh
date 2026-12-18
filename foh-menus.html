@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Menus · Roberto's FOH</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=Inter:wght@400;500;600;700&display=swap');
+:root{
+  --vino:#410207;--vino-mid:#5e0a10;--sabbia:#e1d3c2;--sabbia-light:#ede5d8;--sabbia-dark:#cfc0ad;
+  --oro:#ba9b02;--ink:#2a1a10;--cream:#f5ede0;
+  --ground:#efe7db;--card:#fffaf2;--line:#dccdb9;--muted:#5f4c3d;
+  --ok:#2f5d1e;--ok-bg:#e3ecd6;--err:#8f1d12;--err-bg:#fbe9e6;
+  --serif:'Playfair Display',Georgia,serif;--sans:'Inter',-apple-system,'Segoe UI',Roboto,sans-serif;
+  color-scheme:light;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--ground);color:var(--ink);font-family:var(--sans);font-size:15px}
+button,input,select{font-family:inherit;color:inherit}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(--oro);outline-offset:2px}
+.wrap{max-width:760px;margin:0 auto;padding:0 0 48px}
+.bar{background:var(--vino);color:var(--cream);padding:14px 16px 12px;padding-top:max(14px,env(safe-area-inset-top))}
+.bar .home{display:inline-block;color:var(--cream);font-size:12.5px;text-decoration:none;opacity:.85;padding:4px 0 6px}
+.bar .t{font-family:var(--serif);font-size:24px;font-weight:600;line-height:1.1}
+.bar .s{font-size:12.5px;opacity:.85;margin-top:3px}
+.body{padding:14px;display:flex;flex-direction:column;gap:10px}
+.sect{font-size:11.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:700;margin:10px 2px 0}
+.btn{font-weight:600;font-size:14px;border-radius:10px;padding:9px 14px;border:1px solid var(--vino);background:var(--vino);color:var(--cream);cursor:pointer;min-height:44px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.btn.ghost{background:transparent;color:var(--vino);border-color:var(--sabbia-dark)}
+.btn.sm{padding:7px 11px;font-size:13px;min-height:40px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.link{background:none;border:none;color:var(--vino);text-decoration:underline;cursor:pointer;font-size:13.5px;padding:8px 2px;min-height:40px}
+.msg{font-size:14px;font-weight:500;line-height:1.5;padding:10px 12px;border-radius:10px}
+.msg.bad{color:var(--err);background:var(--err-bg)} .msg.ok{color:var(--ok);background:var(--ok-bg)}
+.hint{font-size:13px;color:var(--muted);line-height:1.5}
+.empty{background:var(--card);border:1px dashed var(--sabbia-dark);border-radius:12px;padding:16px;color:var(--muted);line-height:1.6}
+.menu{border:1px solid var(--line);border-radius:14px;padding:12px 13px;background:var(--card);display:flex;flex-direction:column;gap:8px}
+.menu .top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
+.menu .n{font-family:var(--serif);font-size:18px;color:var(--vino);line-height:1.25}
+.menu .m{color:var(--muted);font-size:12.5px;margin-top:2px}
+.menu .acts{display:flex;gap:6px;flex-wrap:wrap}
+.panel{border-top:1px solid var(--line);padding-top:10px;display:flex;flex-direction:column;gap:8px}
+.panel .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.in{border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:15px;background:#fff;min-height:44px;min-width:0}
+.field{display:flex;flex-direction:column;gap:5px;flex:1 1 200px;min-width:0}
+.field label{font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:700}
+.add{border:1px solid var(--vino);border-radius:14px;padding:12px 13px;background:var(--cream);display:flex;flex-direction:column;gap:10px}
+.add .h{font-family:var(--serif);font-size:18px;color:var(--vino)}
+.foot{margin-top:18px;border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:8px}
+.mgr{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;background:var(--sabbia-light);border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-size:13.5px}
+.urlbox{width:100%;font-size:12.5px}
+[hidden]{display:none!important}
+@media (max-width:480px){.menu .acts .btn{flex:1 1 auto}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <a class="home" href="./">&lsaquo; FOH home</a>
+    <div class="t">Menus</div>
+    <div class="s">Every menu as a PDF &mdash; download it, or send it to a guest</div>
+  </div>
+  <div id="root" class="body">Loading&hellip;</div>
+</div>
+<input type="file" id="pick" accept="application/pdf,.pdf" hidden>
+<script>
+/* ════════════════════════════════════════════════════════════════════════════
+   FOH MENUS — Alessandro through Send feedback, 18 Dec 2026 (inbox b86c8e80): "create a section
+   where we can upload and download (in PDF format) all the menus (ALC, BL, wine list, drink list,
+   set menus etc) ... so that if a guest is asking we can just download the menu from the app and
+   share it with them".
+   · Anyone at the FOH home opens it — no code — because a guest is waiting. Each menu can be
+     sent (the PDF itself where the phone can share files, else WhatsApp / email / a link),
+     downloaded, or opened.
+   · A Management-section Employee ID or a master code adds a menu, puts up a new PDF for one,
+     renames it or takes it off the list. All writes go through the `menus` edge function;
+     nothing is deleted (an old PDF stays in the bucket, a removed menu is active=false).
+   Schema: foh-menus-schema.sql. Function: supabase/functions/menus.
+   ════════════════════════════════════════════════════════════════════════════ */
+var DEV_READ_ONLY = location.pathname.indexOf('/robertos-foh-dev/') === 0 && (function(){ try { return localStorage.getItem('foh-dev-writes') !== '1'; } catch(e){ return true; } })();
+var SB_URL = 'https://paoaivwtkzujmrgrfjuq.supabase.co';
+var SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBhb2Fpdnd0a3p1am1yZ3JmanVxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODEwNzAxMzAsImV4cCI6MjA5NjY0NjEzMH0.VynG9PBeIaqRG2lkMEuzskkcB11EhR-UfO9eGYsaUxk';
+var BUCKET = 'foh-menus', MAX_FILE = 30*1024*1024;
+var MGRLS = 'fohMenusMgr', MGRFOR = 12*60*60*1000;   // a manager stays signed in on this device for 12 hours
+var CATS = [['alc','À la carte','À la carte menu'],['bl','Business lunch','Business lunch menu'],['wine','Wine list','Wine list'],
+            ['drinks','Drinks','Drinks list'],['set','Set menus','Set menu'],['other','Other','']];
+
+var S = { list:null, err:'', ok:'', open:null, blob:{}, mgr:null, mgrOpen:false, busy:false,
+          edit:null, removing:null, addCat:'alc', addTitle:'', file:null, prog:'' };
+
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+function $(id){ return document.getElementById(id); }
+function catName(k){ for (var i=0;i<CATS.length;i++) if (CATS[i][0]===k) return CATS[i][1]; return 'Other'; }
+function pubUrl(m){ return SB_URL + '/storage/v1/object/public/' + BUCKET + '/' + m.path.split('/').map(encodeURIComponent).join('/'); }
+function fileName(m){ return "Roberto's - " + m.title.replace(/[\\\/:*?"<>|]+/g,' ').trim() + '.pdf'; }
+function dlUrl(m){ return pubUrl(m) + '?download=' + encodeURIComponent(fileName(m)); }
+function size(n){ return !n ? '' : n >= 1048576 ? (n/1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n/1024)) + ' KB'; }
+function when(iso){
+  try { var d = new Date(new Date(iso).getTime() + 4*3600e3);   // Dubai
+    return d.getUTCDate() + ' ' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()] + ' ' + d.getUTCFullYear(); }
+  catch(e){ return ''; }
+}
+
+function load(){
+  return fetch(SB_URL + '/rest/v1/foh_menus?select=id,cat,title,path,bytes,uploaded_at,uploaded_by,sort&order=sort.asc,title.asc',
+      { cache:'no-store', headers:{ apikey:SB_KEY, Authorization:'Bearer '+SB_KEY } })
+    .then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(function(j){ S.list = j || []; S.err = ''; })
+    .catch(function(e){ S.err = 'Could not load the menus (' + e.message + '). Check the connection and reload.'; if (!S.list) S.list = []; });
+}
+function fn(body){
+  if (DEV_READ_ONLY) return Promise.reject(new Error('This is the DEV site: it does not save. Use the live app.'));
+  return fetch(SB_URL + '/functions/v1/menus', { method:'POST', headers:{ apikey:SB_KEY, Authorization:'Bearer '+SB_KEY, 'Content-Type':'application/json' },
+      body: JSON.stringify(body) })
+    .then(function(r){ return r.json().catch(function(){ return { ok:false, error:'HTTP ' + r.status }; }); })
+    .then(function(j){
+      if (j && j.ok) return j;
+      var e = j && j.error;
+      throw new Error(e === 'not_manager' ? 'That code cannot change menus. Use a Management Employee ID.'
+        : e === 'file_missing' ? 'The PDF did not arrive. Try again.' : (e || 'Something went wrong'));
+    });
+}
+function putFile(path, token, file){
+  return new Promise(function(res, rej){
+    var x = new XMLHttpRequest();
+    x.open('PUT', SB_URL + '/storage/v1/object/upload/sign/' + BUCKET + '/' + path.split('/').map(encodeURIComponent).join('/') + '?token=' + encodeURIComponent(token));
+    x.setRequestHeader('apikey', SB_KEY);
+    x.setRequestHeader('Content-Type', 'application/pdf');
+    x.setRequestHeader('x-upsert', 'false');
+    x.upload.onprogress = function(e){ if (e.lengthComputable){ S.prog = 'Uploading… ' + Math.round(e.loaded/e.total*100) + '%'; var p = $('prog'); if (p) p.textContent = S.prog; } };
+    x.onload = function(){ x.status >= 200 && x.status < 300 ? res() : rej(new Error('Upload refused (' + x.status + ')')); };
+    x.onerror = function(){ rej(new Error('Upload failed — check the connection')); };
+    x.send(file);
+  });
+}
+
+/* ---- the manager's code, remembered on this device for 12 hours -------------------------------- */
+function mgrGet(){ try { var j = JSON.parse(localStorage.getItem(MGRLS) || 'null'); if (j && j.at && Date.now() - j.at < MGRFOR) return j; } catch(e){} return null; }
+function mgrSet(v){ try { v ? localStorage.setItem(MGRLS, JSON.stringify(v)) : localStorage.removeItem(MGRLS); } catch(e){} }
+
+/* ---- render -------------------------------------------------------------------------------------- */
+function menuHTML(m){
+  var h = '<div class="menu" data-id="' + esc(m.id) + '">' +
+    '<div class="top"><div><div class="n">' + esc(m.title) + '</div>' +
+    '<div class="m">Updated ' + esc(when(m.uploaded_at)) + (m.bytes ? ' · ' + size(m.bytes) : '') + '</div></div></div>' +
+    '<div class="acts">' +
+      '<button class="btn sm" type="button" data-act="send">Send to a guest</button>' +
+      '<a class="btn sm ghost" href="' + esc(dlUrl(m)) + '" download="' + esc(fileName(m)) + '">Download</a>' +
+      '<a class="btn sm ghost" href="' + esc(pubUrl(m)) + '" target="_blank" rel="noopener">Open</a>' +
+    '</div>';
+  if (S.open === m.id) {
+    var url = pubUrl(m), b = S.blob[m.id];
+    var canFile = !!(navigator.canShare && window.File);
+    h += '<div class="panel">';
+    if (canFile) h += '<div class="row"><button class="btn sm" type="button" data-act="sharefile"' + (b && b.file ? '' : ' disabled') + '>' +
+        (b && b.file ? 'Send the PDF…' : b && b.err ? 'PDF not ready' : 'Getting the PDF…') + '</button>' +
+        '<span class="hint">opens your phone&rsquo;s share menu (WhatsApp, email, AirDrop)</span></div>';
+    h += '<div class="row">' +
+        '<a class="btn sm ghost" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent("Roberto's — " + m.title + ': ' + url) + '">WhatsApp the link</a>' +
+        '<a class="btn sm ghost" href="mailto:?subject=' + encodeURIComponent("Roberto's — " + m.title) + '&body=' + encodeURIComponent('Please find our ' + m.title + ' here:\n' + url + '\n\nRoberto\'s Dubai') + '">Email the link</a>' +
+        '<button class="btn sm ghost" type="button" data-act="copy">Copy link</button></div>' +
+      '<input class="in urlbox" id="url-' + esc(m.id) + '" readonly value="' + esc(url) + '" aria-label="Link to this menu">' +
+      '<div class="hint" id="copied-' + esc(m.id) + '"></div></div>';
+  }
+  if (S.mgr) {
+    if (S.removing === m.id) {
+      h += '<div class="panel"><div class="msg bad">Take &ldquo;' + esc(m.title) + '&rdquo; off the list? The team will no longer see it. The file is kept.</div>' +
+        '<div class="row"><button class="btn sm" type="button" data-act="removeyes"' + (S.busy ? ' disabled' : '') + '>Yes, remove it</button>' +
+        '<button class="btn sm ghost" type="button" data-act="cancel">Keep it</button></div></div>';
+    } else if (S.edit === m.id) {
+      h += '<div class="panel"><div class="row"><div class="field"><label for="ed-title">Name</label><input class="in" id="ed-title" maxlength="80" value="' + esc(m.title) + '"></div>' +
+        '<div class="field" style="flex:0 1 180px"><label for="ed-cat">Type</label><select class="in" id="ed-cat">' +
+        CATS.map(function(c){ return '<option value="' + c[0] + '"' + (c[0]===m.cat?' selected':'') + '>' + esc(c[1]) + '</option>'; }).join('') + '</select></div></div>' +
+        '<div class="row"><button class="btn sm" type="button" data-act="saveedit"' + (S.busy ? ' disabled' : '') + '>Save</button>' +
+        '<button class="btn sm ghost" type="button" data-act="cancel">Cancel</button></div></div>';
+    } else {
+      h += '<div class="row" style="display:flex;gap:4px;flex-wrap:wrap;border-top:1px dashed var(--line);padding-top:6px">' +
+        '<button class="link" type="button" data-act="replace">Put up a new PDF</button>' +
+        '<button class="link" type="button" data-act="edit">Rename</button>' +
+        '<button class="link" type="button" data-act="remove">Remove</button>' +
+        (m.uploaded_by ? '<span class="hint" style="align-self:center;margin-left:auto">by ' + esc(m.uploaded_by) + '</span>' : '') + '</div>';
+    }
+  }
+  return h + '</div>';
+}
+
+function render(){
+  var r = $('root'), h = '';
+  if (S.err) h += '<div class="msg bad">' + esc(S.err) + '</div>';
+  if (S.ok) h += '<div class="msg ok">' + esc(S.ok) + '</div>';
+  if (S.mgr) {
+    h += '<div class="mgr"><span>Managing as <b>' + esc(S.mgr.name) + '</b></span><button class="link" type="button" data-act="mgrout">Done</button></div>';
+    h += '<div class="add"><div class="h">Add a menu</div>' +
+      '<div class="row" style="display:flex;gap:8px;flex-wrap:wrap">' +
+      '<div class="field" style="flex:0 1 190px"><label for="add-cat">Type</label><select class="in" id="add-cat">' +
+        CATS.map(function(c){ return '<option value="' + c[0] + '"' + (c[0]===S.addCat?' selected':'') + '>' + esc(c[1]) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="field"><label for="add-title">Name the guest sees</label><input class="in" id="add-title" maxlength="80" placeholder="e.g. Wine list" value="' + esc(S.addTitle) + '"></div></div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
+      '<button class="btn ghost" type="button" data-act="pickadd">' + (S.file && !S.file.id ? 'PDF: ' + esc(S.file.f.name) : 'Choose the PDF') + '</button>' +
+      '<button class="btn" type="button" data-act="upload"' + (S.busy || !(S.file && !S.file.id) ? ' disabled' : '') + '>Upload</button>' +
+      '<span class="hint" id="prog">' + esc(S.prog) + '</span></div></div>';
+  }
+  var list = S.list || [], any = false;
+  CATS.forEach(function(c){
+    var ms = list.filter(function(m){ return (m.cat || 'other') === c[0]; });
+    if (!ms.length) return;
+    any = true;
+    h += '<div class="sect">' + esc(c[1]) + '</div>' + ms.map(menuHTML).join('');
+  });
+  if (!any && !S.err) h += '<div class="empty">No menus here yet. A manager adds them: tap <b>Manage menus</b> below and upload the PDFs.</div>';
+  h += '<div class="foot">';
+  if (!S.mgr) {
+    if (!S.mgrOpen) h += '<button class="link" type="button" data-act="mgropen" style="align-self:flex-start">Manage menus (managers)</button>';
+    else h += '<div class="hint">Managers add, replace or remove menus. Type your Employee ID.</div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap"><input class="in" id="mgr-code" inputmode="numeric" autocomplete="off" placeholder="Employee ID" aria-label="Employee ID" style="-webkit-text-security:disc;flex:0 1 200px">' +
+      '<button class="btn" type="button" data-act="mgrin"' + (S.busy ? ' disabled' : '') + '>Open</button>' +
+      '<button class="btn ghost" type="button" data-act="mgrclose">Cancel</button></div>';
+  }
+  h += '</div>';
+  r.innerHTML = h;
+}
+
+function say(ok, err){ S.ok = ok || ''; S.err = err || ''; render(); window.scrollTo(0, 0); }
+function byId(id){ return (S.list || []).filter(function(m){ return m.id === id; })[0]; }
+
+/* ---- send: fetch the PDF once, so the share button is ready the moment it is tapped (a phone
+        only opens its share menu straight from a tap, not after a slow download) ------------------- */
+function prep(m){
+  if (S.blob[m.id] || !(navigator.canShare && window.File)) return;
+  S.blob[m.id] = { file:null };
+  fetch(pubUrl(m)).then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); })
+    .then(function(b){
+      var f = new File([b], fileName(m), { type:'application/pdf' });
+      S.blob[m.id] = navigator.canShare({ files:[f] }) ? { file:f } : { err:true };
+      if (S.open === m.id) render();
+    })
+    .catch(function(){ S.blob[m.id] = { err:true }; if (S.open === m.id) render(); });
+}
+
+/* ---- upload: one-time slot from the function → the PDF straight to storage → the function checks it arrived and saves */
+function upload(file, opts){
+  if (!file) return;
+  if (!/pdf$/i.test(file.type) && !/\.pdf$/i.test(file.name)) return say('', 'That is not a PDF. Save the menu as PDF first.');
+  if (file.size > MAX_FILE) return say('', 'That PDF is ' + size(file.size) + '. The limit is 30 MB — export it smaller.');
+  S.busy = true; S.prog = 'Uploading…'; render();
+  var m = opts.id ? byId(opts.id) : null;
+  var cat = m ? m.cat : opts.cat;
+  fn({ action:'sign', code:S.mgr.code, cat:cat, name:(opts.title || file.name) })
+    .then(function(s){ return putFile(s.path, s.token, file).then(function(){ return s.path; }); })
+    .then(function(path){ S.prog = 'Saving…'; var p = $('prog'); if (p) p.textContent = S.prog;
+      return fn({ action:'save', code:S.mgr.code, id:opts.id || undefined, cat:cat, title:opts.title || '', path:path }); })
+    .then(function(){ return load(); })
+    .then(function(){ S.busy = false; S.prog = ''; S.file = null; S.addTitle = ''; S.blob = {};
+      say(m ? 'New PDF is up for “' + m.title + '”.' : '“' + opts.title + '” is on the list.'); })
+    .catch(function(e){ S.busy = false; S.prog = ''; say('', e.message); });
+}
+
+document.addEventListener('click', function(ev){
+  var t = ev.target.closest('[data-act]'); if (!t) return;
+  var act = t.getAttribute('data-act'), card = t.closest('.menu'), id = card ? card.getAttribute('data-id') : null, m = id ? byId(id) : null;
+  if (act === 'send'){ S.open = S.open === id ? null : id; if (S.open) prep(m); render(); return; }
+  if (act === 'sharefile'){
+    var b = S.blob[id]; if (!b || !b.file) return;
+    navigator.share({ files:[b.file], title:"Roberto's — " + m.title }).catch(function(e){
+      if (e && e.name === 'AbortError') return;
+      var c = $('copied-' + id); if (c) c.textContent = 'This device would not share the file — use WhatsApp, email or the link below.';
+    });
+    return;
+  }
+  if (act === 'copy'){
+    var inp = $('url-' + id), done = function(){ var c = $('copied-' + id); if (c) c.textContent = 'Link copied — paste it in your message.'; };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(inp.value).then(done, function(){ inp.select(); document.execCommand('copy'); done(); });
+    else { inp.select(); document.execCommand('copy'); done(); }
+    return;
+  }
+  if (act === 'mgropen'){ S.mgrOpen = true; render(); var c = $('mgr-code'); if (c) c.focus(); return; }
+  if (act === 'mgrclose'){ S.mgrOpen = false; render(); return; }
+  if (act === 'mgrin'){
+    var code = ($('mgr-code').value || '').trim(); if (!code) return;
+    S.busy = true; render();
+    fn({ action:'who', code:code }).then(function(j){ S.busy = false; S.mgr = { code:code, name:j.name, at:Date.now() }; mgrSet(S.mgr); S.mgrOpen = false;
+        if (!S.addTitle){ var c1 = CATS.filter(function(c){ return c[0] === S.addCat; })[0]; S.addTitle = c1 ? c1[2] : ''; } say(''); })
+      .catch(function(e){ S.busy = false; say('', e.message); S.mgrOpen = true; render(); });
+    return;
+  }
+  if (act === 'mgrout'){ S.mgr = null; mgrSet(null); S.edit = S.removing = null; S.file = null; say(''); return; }
+  if (act === 'pickadd'){ S.addCat = $('add-cat').value; S.addTitle = $('add-title').value; S.pickFor = null; $('pick').click(); return; }
+  if (act === 'upload'){
+    S.addCat = $('add-cat').value; S.addTitle = ($('add-title').value || '').trim();
+    if (!S.addTitle) return say('', 'Give the menu a name first — it is what the guest sees.');
+    upload(S.file && S.file.f, { cat:S.addCat, title:S.addTitle });
+    return;
+  }
+  if (act === 'replace'){ S.pickFor = id; $('pick').click(); return; }
+  if (act === 'edit'){ S.edit = id; S.removing = null; render(); return; }
+  if (act === 'remove'){ S.removing = id; S.edit = null; render(); return; }
+  if (act === 'cancel'){ S.edit = S.removing = null; render(); return; }
+  if (act === 'saveedit'){
+    var title = ($('ed-title').value || '').trim(), cat = $('ed-cat').value; if (!title) return;
+    S.busy = true; render();
+    fn({ action:'rename', code:S.mgr.code, id:id, title:title, cat:cat }).then(load)
+      .then(function(){ S.busy = false; S.edit = null; S.blob = {}; say('Saved.'); })
+      .catch(function(e){ S.busy = false; say('', e.message); });
+    return;
+  }
+  if (act === 'removeyes'){
+    S.busy = true; render();
+    fn({ action:'remove', code:S.mgr.code, id:id }).then(load)
+      .then(function(){ S.busy = false; S.removing = null; if (S.open === id) S.open = null; say('“' + m.title + '” is off the list.'); })
+      .catch(function(e){ S.busy = false; say('', e.message); });
+    return;
+  }
+});
+document.addEventListener('change', function(ev){
+  if (ev.target.id === 'add-cat'){
+    var t = $('add-title'), prev = CATS.filter(function(c){ return c[2] && c[2] === t.value; }).length;
+    if (!t.value || prev){ var c = CATS.filter(function(c){ return c[0] === ev.target.value; })[0]; t.value = c ? c[2] : ''; }
+    S.addCat = ev.target.value; S.addTitle = t.value; return;
+  }
+  if (ev.target.id !== 'pick') return;
+  var f = ev.target.files && ev.target.files[0]; ev.target.value = '';
+  if (!f) return;
+  if (S.pickFor){ var id = S.pickFor; S.pickFor = null; upload(f, { id:id }); return; }
+  var ti = $('add-title'); S.addTitle = ti ? ti.value : S.addTitle; S.addCat = $('add-cat') ? $('add-cat').value : S.addCat;
+  if (!S.addTitle){ var c = CATS.filter(function(c){ return c[0] === S.addCat; })[0]; S.addTitle = c ? c[2] : ''; }
+  S.file = { f:f }; S.ok = S.err = ''; render();
+});
+document.addEventListener('keydown', function(ev){ if (ev.key === 'Enter' && ev.target.id === 'mgr-code'){ var b = document.querySelector('[data-act="mgrin"]'); if (b) b.click(); } });
+
+S.mgr = mgrGet();
+if (S.mgr){ var c0 = CATS.filter(function(c){ return c[0] === S.addCat; })[0]; S.addTitle = c0[2]; }
+load().then(render);
+document.addEventListener('visibilitychange', function(){ if (!document.hidden && !S.busy && !S.mgr) load().then(render); });
+</script>
+</body>
+</html>

@@ -202,7 +202,7 @@ if ('serviceWorker' in navigator) {
     <div class="foh-hero-content">
       <img class="foh-hero-logo" src="robertos-logo-white.svg" alt="Roberto's">
     </div>
-    <div id="foh-build" style="position:absolute;bottom:6px;right:10px;font-size:9px;letter-spacing:.08em;color:rgba(255,255,255,.4);z-index:3;font-variant-numeric:tabular-nums;">build 2026-12-18.3</div>
+    <div id="foh-build" style="position:absolute;bottom:6px;right:10px;font-size:9px;letter-spacing:.08em;color:rgba(255,255,255,.4);z-index:3;font-variant-numeric:tabular-nums;">build 2026-12-18.4</div>
   </div>
 
   <!-- main scroll area -->
@@ -294,6 +294,16 @@ if ('serviceWorker' in navigator) {
         <div style="font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:#544418;font-weight:700;margin-bottom:6px;">Live</div>
         <div style="font-family:'Playfair Display',serif;font-size:17px;color:#2C1810;margin-bottom:5px;">Maintenance <span id="foh-maint-badge" style="display:none;font-family:var(--font-sans,sans-serif);font-size:11px;font-weight:700;color:#fff;background:#6B1F2A;border-radius:99px;padding:2px 7px;vertical-align:3px;"></span></div>
         <div style="font-size:11px;color:#4F4535;line-height:1.4;flex:1;">Report a fault &mdash; and see everything already reported</div>
+        <div style="font-size:16px;color:#6B1F2A;opacity:.4;margin-top:8px;">&rsaquo;</div>
+      </a>
+
+      <!-- Menus - Alessandro through Send feedback (inbox b86c8e80, 18 Dec 2026): every menu as a PDF
+           (a la carte, business lunch, wine, drinks, set menus) to download or send to a guest. Its own page
+           (foh-menus.html); anyone opens it, a Management Employee ID uploads. -->
+      <a id="foh-menus-tile" href="foh-menus.html" style="background:#fff;border:1px solid rgba(107,31,42,0.12);border-top:2px solid #C9A84C;padding:16px 14px;cursor:pointer;display:flex;flex-direction:column;text-decoration:none;">
+        <div style="font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:#544418;font-weight:700;margin-bottom:6px;">For guests</div>
+        <div style="font-family:'Playfair Display',serif;font-size:17px;color:#2C1810;margin-bottom:5px;">Menus</div>
+        <div style="font-size:11px;color:#4F4535;line-height:1.4;flex:1;">Every menu as a PDF &mdash; download it or send it to a guest</div>
         <div style="font-size:16px;color:#6B1F2A;opacity:.4;margin-top:8px;">&rsaquo;</div>
       </a>
 
