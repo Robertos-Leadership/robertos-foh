@@ -2,7 +2,7 @@
 // Reads what inc-sim stores every morning from Simphony (inc_sim_days / inc_sim_items / inc_sim_emp) and the rules in
 // inc_rules; nothing about the rules is in this file. A day counts only once inc-sim has saved it (it saves a day only
 // when every person adds up to Simphony's Net Sales). Amounts are net, before tax, AED.
-//   who                         Employee ID, app login (jwt) or master code
+//   who                         Employee ID, app login (jwt) or master code; only the five LEADS roles (see who())
 //   board {from,to}             anyone signed in: the team board
 //   me                          staff by Employee ID: their own numbers
 //   mgr                         managers (app login) edit; master codes read
@@ -33,7 +33,11 @@ const monthOf = (day: string) => day.slice(0, 7);
 const monthEnd = (m: string) => addDays(addDays(m + "-01", 32).slice(0, 7) + "-01", -1);
 
 // ---- who is asking --------------------------------------------------------------------------------------------
-type Who = { name: string; role: string; emp: string; staff: boolean; manager: boolean; admin: boolean; master: boolean; edit: boolean };
+// Only five roles may open the section (Alessandro, 18 Dec 2026, inbox 695f1d6d): restaurant manager, assistant
+// restaurant manager, lounge manager, general manager and reception manager. Everyone else is refused here, on the
+// server, for every action. The app owner (is_admin) and the master codes still open it (Francesco's standing rule).
+const LEADS = /^\s*(restaurant manager|(asst\.?|assistant) restaurant manager|lounge\b.*manager|gm|general manager|reception manager|head of reception)\s*$/i;
+type Who = { name: string; role: string; emp: string; staff: boolean; manager: boolean; admin: boolean; master: boolean; edit: boolean; denied?: boolean };
 async function who(db: DB, b: Row): Promise<Who | null> {
   const emp = String(b.emp ?? "").trim(), jwt = String(b.jwt ?? "").trim(), code = String(b.code ?? "").trim();
   if (jwt.length > 20) {
@@ -43,7 +47,7 @@ async function who(db: DB, b: Row): Promise<Who | null> {
       const r = await db.from("app_users").select("name,title,is_admin").eq("email", email).limit(1);
       const row = (r.data && r.data[0]) as Row | undefined;
       if (row) {
-        const title = String(row.title ?? ""), admin = !!row.is_admin, manager = admin || /manager/i.test(title);
+        const title = String(row.title ?? ""), admin = !!row.is_admin, manager = admin || LEADS.test(title);
         if (manager) return { name: String(row.name || email), role: title, emp: "", staff: false, manager, admin, master: false, edit: true };
       }
     }
@@ -51,7 +55,7 @@ async function who(db: DB, b: Row): Promise<Who | null> {
   if (emp) {
     const f = await db.from("foh_staff").select("name,emp_id,role").eq("active", true);
     const hit = (f.data || []).find((s: Row) => same(s.emp_id, emp));
-    if (hit) return { name: String(hit.name), role: String(hit.role ?? ""), emp: String(hit.emp_id).trim(), staff: true, manager: false, admin: false, master: false, edit: false };
+    if (hit) return { name: String(hit.name), role: String(hit.role ?? ""), emp: String(hit.emp_id).trim(), staff: true, manager: false, admin: false, master: false, edit: false, denied: !LEADS.test(String(hit.role ?? "")) };
     // master codes open every module for viewing (Francesco's standing rule): 1212 and the personal codes in the database
     let m: string | null = emp === "1212" ? "Admin" : null;
     if (!m) { try { const r = await db.rpc("foh_master_check", { p_code: emp }); m = typeof r.data === "string" && r.data ? r.data : null; } catch (_e) { m = null; } }
@@ -228,15 +232,24 @@ async function scoreOf(db: DB, start: string, map: Map<string, Row>, sopsPassed:
 }
 
 // ---- reviews: Google, 4 or 5 stars, naming a team member by first name --------------------------------------------
-// "Robert"/"Roberto" are left out: the restaurant's own name puts them in almost every review.
-const SKIP_NAMES = /^(robert|roberto|amin|stefanos|olga|yousef|james|j\.k\.)$/i;
+// The restaurant's own name is "Roberto's", so the two Roberts on the team are matched only as a person
+// (Francesco, 15 Dec 2026): "Robert" on its own but never "Robert's"; "Roberto" only after a title or job,
+// such as "Mr Roberto" or "barista Roberto". In every Google review so far guests write "Robert" for the person.
+const SKIP_NAMES = /^(amin|stefanos|olga|yousef|james|j\.k\.)$/i;
+const APOS = "['" + String.fromCharCode(0x2019) + "]";
+const TITLE = "(?:mr|mister|sir|staff|waiter|server|barista|bartender|sommelier|host|captain|manager)";
+function nameRe(f: string): RegExp {
+  if (/^robert$/i.test(f)) return new RegExp("\\brobert\\b(?!\\s*" + APOS + "s)", "i");
+  if (/^roberto$/i.test(f)) return new RegExp("\\b" + TITLE + "\\.?\\s+roberto\\b(?!\\s*" + APOS + "s)", "i");
+  return new RegExp("\\b" + f + "\\b", "i");
+}
 function nameKeys(staff: Row[]) {
   const out: { emp: string; name: string; re: RegExp }[] = [];
   for (const s of staff) {
     if (!s.active || !s.emp_id) continue;
     const f = String(s.name).split(" ")[0].replace(/[^A-Za-z]/g, "");
     if (f.length < 3 || SKIP_NAMES.test(f) || /chairman|ceo|consultant/i.test(String(s.role ?? ""))) continue;
-    out.push({ emp: String(s.emp_id).trim(), name: String(s.name), re: new RegExp("\\b" + f + "\\b", "i") });
+    out.push({ emp: String(s.emp_id).trim(), name: String(s.name), re: nameRe(f) });
   }
   return out;
 }
@@ -274,6 +287,7 @@ Deno.serve(async (req) => {
   try {
     const me = await who(db, b);
     if (!me) return json({ ok: false, error: "no_emp" });
+    if (me.denied) return json({ ok: false, error: "leads_only" });
     if (action === "who") {
       let linked = false;
       if (me.staff) { const l = await db.from("inc_sim_emp").select("sim_emp_id").eq("emp_id", me.emp).limit(1); linked = !!(l.data && l.data.length); }

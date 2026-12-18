@@ -102,7 +102,7 @@ function call(body){
     .catch(function(){ return { ok:false, error:'net' }; });
 }
 function say(e){
-  return ({ no_emp:'That Employee ID is not on the FOH staff list.', net:'No connection. Nothing was lost; try again.', staff_only:'My incentives opens with your own Employee ID.',
+  return ({ leads_only:'Staff incentives is for the restaurant manager, assistant restaurant manager, lounge manager, general manager and reception manager only.', no_emp:'That Employee ID is not on the FOH staff list.', net:'No connection. Nothing was lost; try again.', staff_only:'My incentives opens with your own Employee ID.',
     not_manager:'Only a manager can open this.', read_only:'A master code can look but not change anything. Sign in to the app as a manager to change it.',
     no_pos_name:'That POS name is no longer on the list. Reload.', need_name:'Give the reward a name.', bad_number:'Amounts and minimums are numbers of 0 or more.',
     ready_needs_pay:'Before it can pay, say how much it pays.', ready_needs_buttons:'Before it can pay, pick at least one POS group or button.',
@@ -135,7 +135,7 @@ function boot(){
 }
 function door(){
   app.innerHTML = '<div class="wrap"><div class="card door"><div class="meta" style="letter-spacing:.16em;text-transform:uppercase;font-weight:600">Roberto&rsquo;s</div>' +
-    '<h1 style="font-family:var(--serif);font-weight:600;margin:4px 0">Staff incentives</h1><div class="meta">Enter your Employee ID to open it.</div>' +
+    '<h1 style="font-family:var(--serif);font-weight:600;margin:4px 0">Staff incentives</h1><div class="meta">For the restaurant manager, assistant restaurant manager, lounge manager, general manager and reception manager. Enter your Employee ID to open it.</div>' +
     '<input id="id" type="text" inputmode="numeric" autocomplete="off" placeholder="Employee ID" aria-label="Employee ID">' +
     (S.err ? '<div class="msg" role="alert">' + esc(S.err) + '</div>' : '') + '<button class="btn" id="go">Open</button>' +
     (S.jwt ? '<button class="btn line" id="mgr">I am signed in to the app as a manager</button>' : '') + '</div></div>';
@@ -148,6 +148,7 @@ function door(){
 function signIn(emp, quiet){
   S.emp = emp;
   call({ action:'who' }).then(function(r){
+    if(!r.ok && !emp && r.error === 'no_emp' && S.jwt) r.error = 'leads_only';   // an app login without one of the five roles (18 Dec 2026)
     if(!r.ok){ remember(''); S.emp = ''; if(!quiet || emp) S.err = say(r.error); return door(); }
     remember(emp); S.me = r; S.view = 'board'; loadBoard();
   });
