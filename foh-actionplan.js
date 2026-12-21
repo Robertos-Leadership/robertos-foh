@@ -117,7 +117,7 @@ function apAreaStep(s){
     + (p ? (w.txt ? '<div class="ap-asaid"><b>What Enrico said:</b> <i>' + apEsc(w.txt) + '</i></div>' : '') + (p.act ? '<div class="ap-afix"><b>How we fix it:</b> ' + apEsc(p.act) + '</div>' : '') : '')
     + '<div class="ap-awho">' + who + '</div><div class="ap-astatus">' + st + '</div>'
     + (spend ? apMoneyBlock(s) : '')
-    + apFilesBlock(s, false) + apEditors(s) + apMovePanel(s) + '</div></div>';
+    + apActBlock(s) + apFilesBlock(s, false) + apEditors(s) + apMovePanel(s) + '</div></div>';
 }
 async function apMoneySave(id, o, said){
   var s = AP.steps.filter(function(x){ return x.id === id; })[0]; if(!s) return;
@@ -367,6 +367,48 @@ function apFilesBlock(s, compact){
   return h;
 }
 function apAskClose(){ AP.askFiles = null; apRepaint(); }
+
+// ── ACTION TAKEN, ON EVERY STEP (21 Dec 2026, asked through Send feedback) ──
+// A note under the step saying what was done. It is an ap_comments row with
+// step_id set, and its text starts with the step's name, the same way
+// ap_move_date writes "Date moved for ...": the PDF, the Excel, the dashboard
+// and the Wednesday email print comments as they are, so each one says which
+// step it is about. On the step itself the opening words are taken off.
+var AP_ACT_RE = /^Action taken on "[\s\S]*?": /;
+function apIsAct(c){ return !!c.step_id && AP_ACT_RE.test(String(c.body || '')); }
+function apStepActs(sid){ return AP.comments.filter(function(c){ return c.step_id === sid && apIsAct(c); }); }   // newest first, as loaded
+function apActBlock(s){
+  var h = apStepActs(s.id).map(function(c){
+    return '<div class="ap-act"><span class="ap-act-l">Action taken &middot; ' + apEsc(apName(c.author_email)) + ', ' + apDoneDate(c.created_at) + '</span>' + apEsc(String(c.body).replace(AP_ACT_RE, '')) + '</div>';
+  }).join('');
+  if(apIsApprover()) return h;   // Amin reads; the owners write (same as files)
+  var busy = !!(AP.actBusy && AP.actBusy[s.id]);
+  if(AP.actOpen && AP.actOpen[s.id]){
+    h += '<div class="ap-act-new"><textarea id="ap-act-' + s.id + '" class="ap-in ap-ta" rows="2" placeholder="What was done" aria-label="Action taken: ' + apEsc(s.title) + '"></textarea>'
+      + '<div class="ap-btns"><button class="ap-btn ap-btn-main" ' + (busy ? 'disabled ' : '') + 'onclick="apActSave(\'' + s.id + '\')">' + (busy ? 'Saving&hellip;' : 'Save') + '</button>'
+      + '<button class="ap-btn" ' + (busy ? 'disabled ' : '') + 'onclick="apActToggle(\'' + s.id + '\',false)">Cancel</button></div></div>';
+  } else h += '<div class="ap-fileadd"><button class="ap-linkbtn ap-actlink" onclick="apActToggle(\'' + s.id + '\',true)">+ Action taken</button></div>';
+  return h;
+}
+function apActToggle(sid, on){
+  AP.actOpen = AP.actOpen || {}; AP.actOpen[sid] = on; apRepaint();
+  if(on){ var el = document.getElementById('ap-act-' + sid); if(el) el.focus(); }
+}
+async function apActSave(sid){
+  AP.actBusy = AP.actBusy || {}; if(AP.actBusy[sid]) return;
+  var s = AP.steps.filter(function(x){ return x.id === sid; })[0], el = document.getElementById('ap-act-' + sid);
+  var txt = el ? el.value.trim() : ''; if(!s) return;
+  if(!txt) return apFail('Not saved', { message: 'write what was done first' });
+  AP.actBusy[sid] = true; apRepaint();
+  var r;
+  try{ r = await sb.from('ap_comments').insert({ point_id: s.point_id, step_id: sid, author_email: apMe(), body: 'Action taken on "' + s.title + '": ' + txt }).select(); }
+  catch(e){ r = { error: e }; }
+  AP.actBusy[sid] = false;
+  if(r.error || !r.data || !r.data.length) return apFail('Could not save the action taken', r.error || 'nothing saved');   // the words stay in the box
+  // The minute refresh may have brought this row in already.
+  if(!AP.comments.some(function(c){ return c.id === r.data[0].id; })) AP.comments.unshift(r.data[0]);
+  AP.actOpen[sid] = false; apSay('Action taken saved');
+}
 
 async function apUpload(sid, input){
   var files = Array.prototype.slice.call((input && input.files) || []);
@@ -766,6 +808,7 @@ function apPlanList(){
         h.push('<div class="ap-step"><div class="ap-sbody"><div class="ap-stitle">' + apEsc(s.title) + (s.is_app ? ' <span class="ap-app">App</span>' : '') + apClip(apStepFiles(s.id).length) + '</div>'
           + (s.done_at ? '<div class="ap-ssub">Done ' + apDoneDate(s.done_at) + '</div>'
                        : (late ? '<div class="ap-ssub"><b class="ap-red">Late &middot; was due ' + apDate(s.due_date) + '</b></div>' : '') + apEditors(s) + apMovePanel(s))
+          + apActBlock(s)
           + '</div></div>');
       });
       h.push('</div>');
@@ -827,7 +870,7 @@ function apMyTasks(){
       h.push('<div class="ap-srow"><input type="checkbox" class="ap-check" ' + (s.done_at ? 'checked ' : '') + 'onchange="apTick(\'' + s.id + '\',this.checked)" aria-label="Done: ' + apEsc(s.title) + '">'
         + '<button class="ap-slink" onclick="apOpen(\'' + s.point_id + '\')"><span class="ap-stitle">' + apEsc(s.title) + apClip(apStepFiles(s.id).length) + '</span><span class="ap-ssub">' + p.num + '. ' + apEsc(p.title)
         + (others.length ? ' &middot; with ' + apEsc(others.join(', ')) : '') + '</span></button><span class="ap-mydate">' + date + '</span></div>');
-      var fb = apFilesBlock(s, true); if(fb) h.push('<div class="ap-srow-files">' + fb + '</div>');
+      var fb = apActBlock(s) + apFilesBlock(s, true); if(fb) h.push('<div class="ap-srow-files">' + fb + '</div>');
     });
     h.push('</div>');
   });
@@ -1126,7 +1169,7 @@ function apPointPage(pid, msg){
       : (s.due_date ? (late ? '<b class="ap-red">Late &middot; was due ' + apDate(s.due_date) + '</b>' : 'Due ' + apDate(s.due_date)) : 'No date yet');
     h.push('<div class="ap-step"><input type="checkbox" class="ap-check" ' + (s.done_at ? 'checked ' : '') + 'onchange="apTick(\'' + s.id + '\',this.checked)" aria-label="Done">'
       + '<div class="ap-sbody"><div class="ap-stitle">' + apEsc(s.title) + (s.is_app ? ' <span class="ap-app">App</span>' : '') + apClip(apStepFiles(s.id).length) + '</div><div class="ap-ssub">' + sub + '</div>' + apHowBlock(s)
-      + apFilesBlock(s, false) + apEditors(s) + apMovePanel(s));
+      + apActBlock(s) + apFilesBlock(s, false) + apEditors(s) + apMovePanel(s));
     h.push('</div></div>');
   });
   h.push('</div>');
@@ -1168,7 +1211,7 @@ function apPointPage(pid, msg){
   h.push('<textarea id="ap-x-' + pid + '" class="ap-in ap-ta" rows="2" placeholder="Propose a change to this point"></textarea><div class="ap-btns"><button class="ap-btn" onclick="apPropose(\'' + pid + '\')">Propose</button></div></div>');
 
   // Comments
-  var cm = AP.comments.filter(function(c){ return c.point_id === pid; });
+  var cm = AP.comments.filter(function(c){ return c.point_id === pid && !apIsAct(c); });   // actions taken show on their step
   h.push('<div class="ap-sec">Comments</div><div class="ap-card">');
   cm.forEach(function(c){ h.push('<div class="ap-comment"><div class="ap-lbl">Comment &middot; ' + apEsc(apName(c.author_email)) + ' &middot; ' + apDoneDate(c.created_at) + '</div><div>' + apEsc(c.body) + '</div></div>'); });
   h.push('<textarea id="ap-c-' + pid + '" class="ap-in ap-ta" rows="2" placeholder="Add a comment"></textarea><div class="ap-btns"><button class="ap-btn" onclick="apAddComment(\'' + pid + '\')">Comment</button></div></div>');
@@ -1785,6 +1828,7 @@ function apCss(){
     '.ap-filebtn,.ap-filelink{position:relative;display:inline-flex;align-items:center;cursor:pointer}',
     '.ap-filebtn input,.ap-filelink input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}',
     '.ap-filebtn:focus-within,.ap-filelink:focus-within{outline:2px solid #B08A4A;outline-offset:2px}',
+    '.ap-act{margin-top:8px;border-left:3px solid #1E6B3A;background:#F1F7F2;border-radius:0 8px 8px 0;padding:8px 12px;font-size:15px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}.ap-act-l{display:block;font-size:12.5px;font-weight:600;color:#1E5B35;margin-bottom:2px}.ap-actlink{font-weight:600;min-height:32px}',
     '.ap-fileadd{margin-top:8px;font-size:14px}.ap-filelink{font-weight:600;min-height:32px}',
     '.ap-srow-files{padding:0 20px 12px 58px;border-bottom:1px solid var(--border);margin-top:-6px}.ap-srow-files .ap-files{margin-top:0}',
     '.ap-mcard-open{cursor:pointer}.ap-mcard-open:hover{border-color:#C9B7A2}',
