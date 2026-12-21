@@ -533,7 +533,10 @@ function peConfirm(opts){
   return new Promise(function(resolve){
     var bg = document.createElement('div'); bg.className='pe-modal-bg';
     var done = function(v){ bg.remove(); resolve(v); };
-    bg.addEventListener('click', function(ev){ if(ev.target===bg) done(false); });
+    // Closing the box is not always the same answer as the second button. When
+    // it is not, the caller says what closing means with opts.dismiss.
+    var away = ('dismiss' in opts) ? opts.dismiss : false;
+    bg.addEventListener('click', function(ev){ if(ev.target===bg) done(away); });
     var m = document.createElement('div'); m.className='pe-modal'; m.style.maxWidth='440px';
     m.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">'+
       '<b style="color:#400207">'+peEsc(opts.title||'Are you sure?')+'</b><span class="pe-x">✕</span></div>'+
@@ -541,7 +544,7 @@ function peConfirm(opts){
       '<div style="display:flex;gap:8px;flex-wrap:wrap">'+
       '<button class="pe-btn" data-pecf="ok"'+(opts.danger?' style="background:#B00020;border-color:#B00020"':'')+'>'+peEsc(opts.ok||'Continue')+'</button>'+
       '<button class="pe-btn sec" data-pecf="no">'+peEsc(opts.cancel||'Cancel')+'</button></div>';
-    m.querySelector('.pe-x').addEventListener('click', function(){ done(false); });
+    m.querySelector('.pe-x').addEventListener('click', function(){ done(away); });
     m.querySelector('[data-pecf="ok"]').addEventListener('click', function(){ done(true); });
     m.querySelector('[data-pecf="no"]').addEventListener('click', function(){ done(false); });
     bg.appendChild(m); document.body.appendChild(bg);
@@ -9700,6 +9703,67 @@ function peSmPairDescriptions(){
   });
   return folded;
 }
+// ── a description saved as a dish (Maysaa, 21 Dec 2026) ─────────────────────
+// The pairing above runs once, when a menu is laid out, and gives up on a whole
+// course as soon as one dish in it already has its description. Festive menus A,
+// B and C got past it both ways: typed by hand on 11 Dec, half described. The
+// kitchen brief for 7 guests then asked for 7 portions of "Oven baked sea bass
+// in cartoccio style" as a main beside Il Cartoccio, the dish it describes.
+//
+// So this looks line by line, and it runs on SAVE. It only finds; the chef
+// decides, because a dish wrongly folded away would vanish from the brief,
+// which is worse than one printed twice.
+function peSmNormText(t){
+  return String(t||'').replace(/\s*\([A-Za-z]{1,3}\)/g,'').replace(/[’‘`´]/g,"'").replace(/\s+/g,' ').replace(/[\s.]+$/,'').trim().toLowerCase();
+}
+function peSmStrayDescriptions(draft, menus){
+  // Every sentence some menu already uses to describe a dish.
+  var used = {}, out = [];
+  (menus||[]).forEach(function(m){ (Array.isArray(m&&m.courses)?m.courses:[]).forEach(function(c){
+    Object.keys((c&&c.desc)||{}).forEach(function(k){ var t=peSmNormText(c.desc[k]); if(t) used[t]=1; });
+  }); });
+  (draft||[]).forEach(function(c, ci){
+    var desc=c.desc||{}, allg=c.allg||{}, name=null;
+    var has=function(n){ return Object.prototype.hasOwnProperty.call(allg, n); };
+    (c.lines||[]).forEach(function(line, li){
+      var stray = false;
+      // Only a dish with no description of its own can be missing this one, and
+      // a line that has a description is certainly a dish.
+      if(name!=null && !desc[name] && !desc[line]){
+        if(used[peSmNormText(line)]) stray = true;
+        // A line with its own allergens was entered as a dish.
+        else if(!has(line)){
+          stray = peSmLineIsDesc(name, line);
+          // "Tiramisù al Pistacchio" / "Pistachio flavored tiramisù": the codes
+          // sit on the first, and the second says the same word again.
+          if(!stray && has(name)){
+            var wn = name.toLowerCase().split(/[^a-zà-ÿ]+/);
+            stray = line.toLowerCase().split(/[^a-zà-ÿ]+/).some(function(w){ return w.length>=5 && wn.indexOf(w)>=0; });
+          }
+        }
+      }
+      if(stray){ out.push({ ci:ci, li:li, name:name, text:line }); name=null; }   // one description per dish
+      else name = line;
+    });
+  });
+  return out;
+}
+function peSmFoldStray(draft, strays){
+  (draft||[]).forEach(function(c, ci){
+    var mine = strays.filter(function(s){ return s.ci===ci; });
+    if(!mine.length) return;
+    var d = Object.assign({}, c.desc||{}), a = Object.assign({}, c.allg||{});
+    mine.forEach(function(s){
+      d[s.name] = s.text;
+      // Allergens written against the description are still this dish's.
+      if(a[s.text] && !Object.prototype.hasOwnProperty.call(a, s.name)) a[s.name] = a[s.text];
+    });
+    c.lines = c.lines.filter(function(_, li){ return !mine.some(function(s){ return s.li===li; }); });
+    mine.forEach(function(s){ if(c.lines.indexOf(s.text)<0) delete a[s.text]; });
+    c.desc = d;
+    c.allg = Object.keys(a).length ? a : null;
+  });
+}
 function peSmSlug(n){ return String(n||'menu').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,32)+'-'+Date.now().toString(36).slice(-4); }
 // Offline fallback parser: turns "Course: a, b · Secondi (choice): x / y" into
 // the courses structure. The chef confirms/edits everything before saving.
@@ -10023,6 +10087,19 @@ async function peSaveSetMenu(id){
   peSmSync();
   var name=(peState.smName||'').trim();
   if(!name){ peToast('Menu name is required', true); return; }
+  // Every line in a course is a dish the kitchen is told to cook. If one reads
+  // like the description of the dish above it, ask before it becomes portions.
+  var strays = peSmStrayDescriptions(peState.smDraft, peState.setMenus);
+  if(strays.length){
+    var tuck = await peConfirm({ title:(strays.length>1?'Are these dishes, or descriptions?':'Is this a dish, or a description?'), dismiss:null,
+      html:'The kitchen brief prints every line as a dish to cook. '+(strays.length>1?'These look':'This looks')+' like the description of the dish above:'+
+        '<ul style="margin:8px 0 0 16px;padding:0">'+strays.map(function(s){
+          return '<li style="margin-bottom:5px"><b>'+peEsc(s.name)+'</b><br>'+peEsc(s.text)+'</li>'; }).join('')+'</ul>',
+      ok:(strays.length>1?'Descriptions — put them under their dishes':'A description — put it under its dish'),
+      cancel:(strays.length>1?'All separate dishes':'A separate dish') });
+    if(tuck===null){ peToast('Nothing was saved. Your edits are still on screen.', true); return; }
+    if(tuck){ peSmFoldStray(peState.smDraft, strays); peState.smKnown=null; renderMain(); }
+  }
   var courses=(peState.smDraft||[]).map(function(c){
     var lines=(c.lines||[]).filter(Boolean);
     var out = c.choose ? {name:(c.name||'Choice'),choose:1,options:lines} : {name:(c.name||'Course'),items:lines};
