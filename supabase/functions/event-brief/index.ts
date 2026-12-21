@@ -81,7 +81,7 @@ Deno.serve(async (req) => {
     };
 
     const rows = await rest(
-      "events_desk?brief_token=eq." + encodeURIComponent(t) + "&select=" + EVENT_COLS + "&limit=1");
+      "events_desk?brief_token=eq." + encodeURIComponent(t) + "&removed_at=is.null&select=" + EVENT_COLS + "&limit=1");
     if (!rows.length) {
       return wantJson
         ? json({ ok: false, why: "unknown token" }, 404)

@@ -289,7 +289,7 @@ Deno.serve(async (req) => {
     }
     if (!token) return json({ error: "This link is not valid." }, 404);
 
-    const evR = await sb("events_desk?client_token=eq." + encodeURIComponent(token) + "&select=*&limit=1");
+    const evR = await sb("events_desk?client_token=eq." + encodeURIComponent(token) + "&removed_at=is.null&select=*&limit=1");
     const evs = await evR.json();
     if (!Array.isArray(evs) || !evs.length) return json({ error: "This link is no longer available." }, 404);
     const ev = evs[0];

@@ -1615,7 +1615,8 @@ var PE_LOG_WORDS = {
   // "opened", not "sent" — WhatsApp opens with the message written and she still
   // has to press send there, so the app can never know it actually went.
   whatsapp:'WhatsApp opened', client_link:'Guest link copied',
-  agreement_link:'Signing link copied', payment_link:'Payment link sent'
+  agreement_link:'Signing link copied', payment_link:'Payment link sent',
+  removed:'', restored:''   // their detail already says it
 };
 function peLogLine(l){
   var d = l.detail || '';
@@ -3013,7 +3014,8 @@ function peRenderCalendar(){
     '<label style="font-size:12px;color:#6E5844;display:flex;align-items:center;gap:6px">'+
       '<input type="checkbox" id="pe-cal-money" style="accent-color:#400207">Include the money</label>'+
     '<span style="font-size:11px;color:#574232">Landscape A4 · names, guests, time and area</span>'+
-    (peCanEdit() ? '<button class="pe-btn sec sm" onclick="peCalTidy()" title="Past bookings with no phone and no email">Tidy the calendar'+(peCalTidyList().length?' ('+peCalTidyList().length+')':'')+'</button>' : '')+
+    (peCanEdit() ? '<button class="pe-btn sec sm" onclick="peCalTidy()" title="Past bookings with no phone and no email">Tidy the calendar'+(peCalTidyList().length?' ('+peCalTidyList().length+')':'')+'</button>'+
+      ((peState.removed||[]).length ? '<button class="pe-btn sec sm" onclick="peCalTidy(true)" title="Everything taken off the calendar — put any of them back">Deleted events ('+peState.removed.length+')</button>' : '') : '')+
     '<button class="pe-btn sm" style="margin-left:auto" onclick="peHlOpen(null)">&#9733; Add to kitchen home</button></div>';
   // colour legend — a tidy card so the meaning of each colour is always in view
   var legend = [['sent','Proposal sent'],['confirmed','Confirmed'],['deposit','Deposit paid'],['draft','Draft'],['hold','On hold'],['done','Done'],['lost','Lost']];
@@ -3107,32 +3109,35 @@ function peCalTidyRow(e, removed){
     '<span style="flex:1;font-size:12.5px;color:#2C1810;line-height:1.35"><b>'+peEsc(e.client_name||e.company||'Unnamed')+'</b>'+
       ' · '+peEsc(peDLabel(e.event_date))+(e.guests?' · '+e.guests+' guests':'')+
       (lr && !removed ? '<br><span style="font-size:11px;color:#4F4535">'+peEsc(lr)+'</span>' : '')+
-      (removed && e.removed_by ? '<br><span style="font-size:11px;color:#4F4535">Taken off by '+peEsc(e.removed_by)+'</span>' : '')+'</span>'+
+      (removed && e.removed_by ? '<br><span style="font-size:11px;color:#4F4535">Deleted by '+peEsc(e.removed_by)+(e.removed_at?' · '+peEsc(peDLabel(e.removed_at)):'')+'</span>' : '')+'</span>'+
     (removed
       ? '<button class="pe-btn sec sm" onclick="peCalRestore(\''+e.id+'\')">Put back</button>'
       : '<span class="pe-pill '+pm.pill+'" style="flex:none;white-space:nowrap">'+peEsc(peStatusLabel(e))+'</span>')+
     '</div>';
 }
-function peCalTidy(){
+// onlyDeleted: opened from "Deleted events" - just the list to put back from.
+function peCalTidy(onlyDeleted){
   if(!peCanEdit()){ peToast('View only — ask Sophie, Ouafaa or Francesco to make changes', true); return; }
-  if(!peState.lostReasons) peLoadLostReasons().then(function(){ if(document.getElementById('pe-tidy')) peCalTidy(); });
+  if(!peState.lostReasons) peLoadLostReasons().then(function(){ if(document.getElementById('pe-tidy')) peCalTidy(onlyDeleted); });
   var old = document.querySelector('.pe-modal-bg'); if(old) old.remove();
   var list = peCalTidyList();
   var gone = (peState.removed||[]).slice().sort(function(a,b){ return String(b.removed_at).localeCompare(String(a.removed_at)); });
   var bg = document.createElement('div'); bg.className='pe-modal-bg';
   bg.addEventListener('click', function(ev){ if(ev.target===bg) bg.remove(); });
-  bg.innerHTML = '<div class="pe-modal" id="pe-tidy" style="max-width:520px;max-height:86vh;overflow:auto">'+
-    '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><b style="color:#400207">Tidy the calendar</b><span class="pe-x" onclick="this.closest(\'.pe-modal-bg\').remove()">✕</span></div>'+
-    '<div style="font-size:12px;color:#4F4535;margin-bottom:10px">Past bookings with no phone and no email. Take them off and they leave the calendar, the lists and the lost figures. Nothing is deleted — you can put them back here.</div>'+
+  bg.innerHTML = '<div class="pe-modal" id="pe-tidy"'+(onlyDeleted?' data-deleted="1"':'')+' style="max-width:520px;max-height:86vh;overflow:auto">'+
+    '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><b style="color:#400207">'+(onlyDeleted?'Deleted events':'Tidy the calendar')+'</b><span class="pe-x" onclick="this.closest(\'.pe-modal-bg\').remove()">✕</span></div>'+
+    (onlyDeleted
+      ? '<div style="font-size:12px;color:#4F4535;margin-bottom:10px">Off the calendar, the lists and the reports. Tap Put back and the booking returns as it was.</div>'+
+        (gone.length ? gone.map(function(e){ return peCalTidyRow(e,true); }).join('') : '<div style="font-size:12.5px;color:#4F4535;padding:8px 0">No deleted events.</div>')
+      : '<div style="font-size:12px;color:#4F4535;margin-bottom:10px">Past bookings with no phone and no email. Take them off and they leave the calendar, the lists and the lost figures. Nothing is deleted — you can put them back from Deleted events.</div>'+
     (list.length
       ? list.map(function(e){ return peCalTidyRow(e,false); }).join('')+
         '<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="pe-btn" id="pe-tidy-go" onclick="peCalRemoveTicked()">Take '+list.length+' off the calendar</button>'+
         '<button class="pe-btn sec" onclick="this.closest(\'.pe-modal-bg\').remove()">Not now</button></div>'
       : '<div style="font-size:12.5px;color:#4F4535;padding:8px 0">Nothing to tidy — every past booking has a phone or an email.</div>')+
-    (gone.length
-      ? '<div style="margin-top:16px;padding-top:10px;border-top:1px solid rgba(107,31,42,.15)"><b style="font-size:12.5px;color:#400207">Taken off ('+gone.length+')</b>'+
-        gone.map(function(e){ return peCalTidyRow(e,true); }).join('')+'</div>'
-      : '')+
+      (gone.length
+        ? '<div style="margin-top:16px;padding-top:10px;border-top:1px solid rgba(107,31,42,.15)"><button class="pe-btn sec sm" onclick="peCalTidy(true)">Deleted events ('+gone.length+')</button></div>'
+        : ''))+
     '</div>';
   document.body.appendChild(bg);
 }
@@ -3163,7 +3168,7 @@ async function peCalRemoveTicked(){
     return {event_id:id, action:'removed', detail:'Taken off the calendar — no phone or email (Tidy the calendar)', actor:who};
   })).then(function(){});
   renderMain(); peCalTidy();
-  peToast(n+' taken off the calendar ✓ — put any back from Tidy the calendar');
+  peToast(n+' taken off the calendar ✓ — put any back from Deleted events');
 }
 async function peCalRestore(id){
   if(!peCanEdit()){ peToast('View only — ask Sophie, Ouafaa or Francesco to make changes', true); return; }
@@ -3174,7 +3179,7 @@ async function peCalRestore(id){
   e.removed_at = null; e.removed_by = null; peState.events.push(e);
   peState.events.sort(function(a,b){ return String(a.event_date||'9999').localeCompare(String(b.event_date||'9999')); });
   sb.from('event_log').insert({event_id:id, action:'restored', detail:'Put back on the calendar', actor:peActor()}).then(function(){});
-  renderMain(); peCalTidy();
+  renderMain(); peCalTidy(!!document.querySelector('#pe-tidy[data-deleted]'));
   peToast('Put back on the calendar ✓');
 }
 // ── On the kitchen home screen ──────────────────────────────────────────────
@@ -3588,7 +3593,7 @@ function peRenderEvent(){
   h += '<div class="pe-top"><span style="display:flex;align-items:center;gap:8px">'+
        '<span class="pe-tab" onclick="peGo(\''+bt.view+'\')">‹ Back to '+bt.label+'</span>'+
        (bt.view!=='list'?'<span class="pe-tab" onclick="peGo(\'list\')">⌂ Events home</span>':'')+'</span>'+
-       '<span style="display:flex;align-items:center;gap:8px">'+(ce?'<span class="pe-tab" onclick="peGo(\'guidedevent\',\''+e.id+'\')">Walk me through it</span>':'')+
+       '<span style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">'+(ce?'<span class="pe-tab" onclick="peGo(\'guidedevent\',\''+e.id+'\')">Walk me through it</span><span class="pe-tab" onclick="peDeleteEvent(\''+e.id+'\')">Delete event</span>':'')+
        '<span class="pe-pill '+m.pill+'" style="font-size:12px">'+peStatusLabel(e)+'</span></span></div>';
   h += peViewBanner();
 
@@ -3733,8 +3738,8 @@ function peRenderEvent(){
       (!hasSecData ? '<div style="margin-top:8px;font-size:12px;color:#4F4535;cursor:pointer" onclick="peState.moreOpen=peState.moreOpen||{};peState.moreOpen[\''+e.id+'\']=false;renderMain()">– Show fewer details</div>' : '');
   }
   h += (ce?'<div style="margin-top:8px;font-size:11px;color:#4F4535">Every field saves as you leave it — you’ll see “Saved ✓”.</div>'+
-  '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="pe-btn sec" onclick="peDeleteEvent(\''+e.id+'\')"'+(e.status==='draft'?'':' disabled')+'>Delete draft</button>'+
-  (e.status==='draft'?'':'<span style="font-size:11px;color:#4F4535">Only a draft can be deleted — mark this event Lost instead.</span>')+'</div>':'')+'</div>';
+  '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="pe-btn sec" onclick="peDeleteEvent(\''+e.id+'\')">Delete this event</button>'+
+  '<span style="font-size:11px;color:#4F4535">For a duplicate or a mistake. If the client said no, mark it Lost instead.</span></div>':'')+'</div>';
 
   h += peEveningCardHTML(e, ce);      // #5  two spaces in one evening, one price
   h += peAltDatesCardHTML(e, ce);     // #13 two possible dates, one booking
@@ -4893,24 +4898,36 @@ function peBev2CardHTML(e, ce){
     (cur ? '<div style="font-size:11.5px;color:#4F4535;margin-top:6px">'+peEsc(cur.includes||'')+'</div>' : '')+
     '</div>';
 }
+// Giorgia, 18 Dec 2026 (Send feedback): "a button to delete an existing event from
+// our calendar". Only a draft could be deleted, and that wiped it for good. Now any
+// booking can be deleted, and it goes the same way as Tidy the calendar: removed_at
+// is stamped, every screen stops seeing it, and it waits under "Deleted events" on
+// the calendar until somebody puts it back. The kitchen feed, the guest links and
+// the brief link skip a stamped row too (the four event edge functions).
 async function peDeleteEvent(id){
   if(!peCanEdit()){ peToast('View only — ask Sophie, Ouafaa or Francesco to make changes', true); return; }
-  var e = peEvById(id); if(!e || e.status!=='draft') return;
-  if(!(await peConfirm({title:'Delete this draft?', body:'Delete this draft event? This cannot be undone.', ok:'Delete', cancel:'Keep it', danger:true}))) return;
-  // Belt-and-suspenders: remove the draft's child rows (dishes + history) first, so
-  // nothing is left orphaned even if the database foreign keys aren't set to cascade.
-  // If a child delete fails we stop before touching the event — retrying is safe
-  // (deleting already-gone rows is a no-op). See foh-events-cascade.sql for the DB fix.
-  var ri = await sb.from('event_items').delete().eq('event_id', id);
-  if(ri.error){ peToast('Delete didn’t finish — the dishes couldn’t be removed. Try again.', true); return; }
-  var rl = await sb.from('event_log').delete().eq('event_id', id);
-  if(rl.error){ peToast('Delete didn’t finish — the history couldn’t be removed. Try again.', true); return; }
-  var r = await sb.from('events_desk').delete().eq('id', id);
-  if(r.error){ peToast('Delete failed — check connection', true); return; }
+  var e = peEvById(id); if(!e) return;
+  var name = e.client_name || e.company || 'Unnamed event';
+  var warn = [];
+  if(peHadDeposit(e)) warn.push('Money is recorded on this booking. Deleting it does not refund the client, and it leaves the revenue figures.');
+  else if(e.status==='confirmed') warn.push('This booking is <b>confirmed</b>. It comes off the kitchen and hostess lists.');
+  if(e.signed_at) warn.push('The client has signed the agreement. Nobody tells them it was deleted.');
+  if(!(await peConfirm({title:'Delete this event?',
+    html:'<b>'+peEsc(name)+'</b> · '+(e.event_date?peEsc(peDLabel(e.event_date)):'no date')+(e.guests?' · '+e.guests+' guests':'')+' · '+peEsc(peStatusLabel(e))+
+      warn.map(function(w){ return '<div style="margin-top:8px;color:#8A2A1A">'+w+'</div>'; }).join('')+
+      '<div style="margin-top:8px">It leaves the calendar, the lists and the reports, and the client’s link stops working. You can put it back from <b>Deleted events</b> on the calendar.</div>',
+    ok:'Delete event', cancel:'Keep it', danger:true}))) return;
+  var now = new Date().toISOString(), who = peActor(), r;
+  try{ r = await sb.from('events_desk').update({removed_at:now, removed_by:who}).eq('id', id).select('id'); }
+  catch(err){ r = {error:err}; }
+  // Only move it if the database really changed the row.
+  if(r.error || !(r.data||[]).length){ peToast('Not deleted — check connection and try again', true); return; }
+  e.removed_at = now; e.removed_by = who;
   peState.events = peState.events.filter(function(x){ return x.id!==id; });
-  delete peState.items[id];
-  peToast('Draft deleted');
-  peGo('list');
+  peState.removed = (peState.removed||[]).filter(function(x){ return x.id!==id; }).concat([e]);
+  sb.from('event_log').insert({event_id:id, action:'removed', detail:'Deleted from the event page', actor:who}).then(function(){});
+  peGo(peBackTarget().view);
+  peToast(name+' deleted ✓ — put it back from Deleted events on the calendar');
 }
 async function peSetStatus(id, status){
   if(!peCanEdit()){ peToast('View only — ask Sophie, Ouafaa or Francesco to make changes', true); return; }

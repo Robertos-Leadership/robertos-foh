@@ -86,7 +86,7 @@ Deno.serve(async (req) => {
     // anything briefed now appears — and carries its status, so the kitchen can
     // see at a glance which are firm and which are not yet confirmed.
     const evR = await sb(
-      "events_desk?status=in.(confirmed,deposit,draft)" + dateFilter +
+      "events_desk?removed_at=is.null&status=in.(confirmed,deposit,draft)" + dateFilter +
       "&select=id,client_name,event_date,time_from,time_to,area,guests,dietary,set_menu,bev_package_id,bev_mode,status" +
       "&order=event_date.asc&limit=200",
     );

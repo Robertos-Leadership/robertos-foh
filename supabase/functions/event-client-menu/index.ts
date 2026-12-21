@@ -173,7 +173,7 @@ Deno.serve(async (req) => {
     if (!/^[a-f0-9]{16,64}$/.test(token)) return json({ error: "Invalid link" }, 400);
     const ev = await sb.from("events_desk")
       .select("id,client_name,company,event_date,time_from,time_to,area,guests,status,client_selection,fee_included")
-      .eq("client_token", token).limit(1);
+      .eq("client_token", token).is("removed_at", null).limit(1);
     if (ev.error || !ev.data || !ev.data.length) return json({ error: "This link is no longer available" }, 404);
     const row = ev.data[0];
     if (!["draft", "sent"].includes(row.status)) return json({ error: "Selections for this event are closed — please contact Roberto's" }, 410);
