@@ -431,8 +431,27 @@ function peSmDiff(raw, row){
     if(oc !== nc) out.push('cost '+money(oc)+' → '+money(nc));
   }
   if(JSON.stringify(raw.courses||[]) !== JSON.stringify(row.courses||[])) out.push('courses edited');
+  // An allergen is a safety declaration, so the history says which dish and what.
+  var was = peSmAllergenMap(raw.courses), now = peSmAllergenMap(row.courses);
+  Object.keys(now).forEach(function(n){
+    if(now[n] !== (was[n]===undefined ? null : was[n]) && !(now[n]===null && was[n]===undefined)){
+      out.push('allergens of '+n+': '+(now[n]===null ? 'cleared' : now[n]));
+    }
+  });
   if(('pdf' in row) && String(raw.pdf||'') !== String(row.pdf||'')) out.push('guest menu replaced');
   return out.join('; ');
+}
+// { dish: "D E N" | "none" | null } — null means nobody has recorded them.
+function peSmAllergenMap(courses){
+  var out = {};
+  (courses||[]).forEach(function(c){
+    ((c.choose ? c.options : c.items)||[]).forEach(function(o){
+      var n = String(o||'').trim(); if(!n) return;
+      var a = peAlgOf(c, n);
+      out[n] = a.known ? (a.list.slice().sort().join(' ') || 'none') : null;
+    });
+  });
+  return out;
 }
 function peSetMenusPickInc(){
   return peSetMenusDesigned().filter(function(m){
@@ -9337,9 +9356,9 @@ function peSmDraftFrom(courses){
   });
 }
 // smKnown is per-menu — it must never carry one menu's dishes into the next.
-function peSmNew(fest){ peState.smFestive=!!fest; peState.editSetMenuId='new'; peState.smDraft=[{name:'',choose:false,lines:[]}]; peState.smName=''; peState.smText=''; peState.smPdf=null; peState.smBrandDoc=false; peState.smCost=null; peState.smPrice=null; peState.smKnown=null; renderMain(); }
-function peSmEdit(id){ var m=peNormSM(peSmRawById(id)); peState.editSetMenuId=id; peState.smDraft=peSmDraftFrom(m&&m.courses); peState.smKnown=null; peSmSplitCodesFromNames(); peSmRemember(); peState.smName=(m&&m.name)||''; peState.smText=''; peState.smPdf=null; peState.smBrandDoc=false; peState.smCost=null; peState.smPrice=null; renderMain(); }
-function peSmCancel(){ peState.smFestive=false; peState.editSetMenuId=null; peState.smDraft=null; peState.smName=''; peState.smText=''; peState.smPdf=null; peState.smBrandDoc=false; peState.smCost=null; peState.smPrice=null; peState.smKnown=null; renderMain(); }
+function peSmNew(fest){ peState.smDishOpen=null; peState.smFestive=!!fest; peState.editSetMenuId='new'; peState.smDraft=[{name:'',choose:false,lines:[]}]; peState.smName=''; peState.smText=''; peState.smPdf=null; peState.smBrandDoc=false; peState.smCost=null; peState.smPrice=null; peState.smKnown=null; renderMain(); }
+function peSmEdit(id){ peState.smDishOpen=null; var m=peNormSM(peSmRawById(id)); peState.editSetMenuId=id; peState.smDraft=peSmDraftFrom(m&&m.courses); peState.smKnown=null; peSmSplitCodesFromNames(); peSmRemember(); peState.smName=(m&&m.name)||''; peState.smText=''; peState.smPdf=null; peState.smBrandDoc=false; peState.smCost=null; peState.smPrice=null; renderMain(); }
+function peSmCancel(){ peState.smDishOpen=null; peState.smFestive=false; peState.editSetMenuId=null; peState.smDraft=null; peState.smName=''; peState.smText=''; peState.smPdf=null; peState.smBrandDoc=false; peState.smCost=null; peState.smPrice=null; peState.smKnown=null; renderMain(); }
 // ── chef uploads the designed menu PDF ───────────────────────────────────────
 // One upload does two jobs: the text is read out and laid into courses by the
 // same "Structure it" flow the paste box uses, and the file itself is stored
@@ -9554,7 +9573,7 @@ function peSmMissingAllergens(){
   (peState.smDraft||[]).forEach(function(c){
     (c.lines||[]).forEach(function(dish){
       var n = String(dish||'').trim(); if(!n) return;
-      if(!(c.allg && Object.prototype.hasOwnProperty.call(c.allg, n)) && out.indexOf(n)<0) out.push(n);
+      if(!peAlgOf(c, n).known && out.indexOf(n)<0) out.push(n);
     });
   });
   return out;
@@ -9839,32 +9858,111 @@ function peSmCourseHTML(c,i){
       '<button class="pe-btn sec sm" onclick="peSmMoveCourse('+i+',1)" title="Move this course down">&darr;</button>'+
       '<button class="pe-btn sec sm" style="color:#B00020;border-color:#B00020" onclick="peSmDelCourse('+i+')">Remove</button>'+
     '</div>'+
-    '<textarea class="pe-in" id="pe-sm-citems-'+i+'" rows="2" style="margin-top:6px" placeholder="One dish per line">'+peEsc((c.lines||[]).join('\n'))+'</textarea>'+
+    '<textarea class="pe-in" id="pe-sm-citems-'+i+'" rows="2" style="margin-top:6px" oninput="peSmReadRefresh()" placeholder="One dish per line">'+peEsc((c.lines||[]).join('\n'))+'</textarea>'+
     // The box above holds dish NAMES. The description and the allergens live
     // beside them and used to be invisible here — so a menu read out of a Word
     // file looked as though nothing had been picked up, when in fact the
     // descriptions were already there. Show exactly what the guest will read.
-    peSmCourseReadout(c)+
+    '<div id="pe-sm-read-'+i+'">'+peSmCourseReadout(c,i)+'</div>'+
   '</div>';
 }
-function peSmCourseReadout(c){
-  var lines = (c.lines||[]).map(function(d){ return String(d||'').trim(); }).filter(Boolean);
+// ── allergens typed in by hand (asked through Tell us, 21 Dec 2026) ─────────
+// This list used to say "no allergens" in red and offer nothing to press: the
+// only ways in were an uploaded file that carried the codes, or a dish the à la
+// carte already knew. A dish the chef had just written could never be finished,
+// and an unfinished menu cannot be printed or sent. Every row now opens.
+//
+// The three answers stay apart, as everywhere else: codes ticked; "No
+// allergens", which someone has to say; and nothing recorded, which still
+// blocks the menu. Unticking the last code goes back to nothing recorded, never
+// to "none".
+function peSmDishesOf(c){ return ((c&&c.lines)||[]).map(function(d){ return String(d||'').trim(); }).filter(Boolean); }
+function peSmCourseReadout(c, i){
+  var lines = peSmDishesOf(c);
   if(!lines.length) return '';
-  var rows = lines.map(function(n){
-    var desc = (c.desc && c.desc[n]) || '';
-    var known = c.allg && Object.prototype.hasOwnProperty.call(c.allg, n);
-    var list = known ? (c.allg[n]||[]) : null;
-    var alg = !known ? '<span style="color:#B00020">no allergens — guests are told to ask</span>'
-            : (list.length ? '<span style="color:#2E6B34">('+peEsc(list.join(')('))+')</span>'
-                           : '<span style="color:#2E6B34">no declared allergens</span>');
-    return '<div style="padding:3px 0;border-top:1px solid #EFE7DA">'+
-      '<b style="color:#400207">'+peEsc(n)+'</b> — '+
-      (desc ? peEsc(desc) : '<span style="color:#B00020">no description</span>')+
-      ' '+alg+'</div>';
+  var rows = lines.map(function(n, k){
+    var desc = peDescOf(c, n), a = peAlgOf(c, n), open = peState.smDishOpen===n;
+    var alg = !a.known ? '<span style="color:#B00020">no allergens recorded yet</span>'
+            : (a.list.length ? '<span style="color:#2E6B34">('+peEsc(a.list.join(')('))+')</span>'
+                             : '<span style="color:#2E6B34">no allergens</span>');
+    var h = '<div style="padding:5px 0;border-top:1px solid #EFE7DA">'+
+      '<div style="display:flex;gap:10px;align-items:center;justify-content:space-between"><span><b style="color:#400207">'+peEsc(n)+'</b> — '+
+      (desc ? peEsc(desc) : '<span style="color:#B00020">no description</span>')+' '+alg+'</span>'+
+      '<button type="button" class="pe-btn sec sm" style="white-space:nowrap" onclick="peSmDishOpen('+i+','+k+')">'+
+        (open ? 'Done' : (a.known ? 'Edit' : 'Add allergens'))+'</button></div>';
+    if(open){
+      // The house legend, plus any other code this dish already carries.
+      var codes = Object.keys(PE_ALG_NAMES);
+      a.list.forEach(function(x){ if(codes.indexOf(x)<0) codes.push(x); });
+      var chip = function(on, label, js){ return '<button type="button" class="pe-chip'+(on?' on':'')+'" aria-pressed="'+(on?'true':'false')+'" style="font-family:inherit;'+(on?'':'background:#fff;')+'font-size:12px;padding:6px 11px" onclick="'+js+'">'+label+'</button>'; };
+      h += '<div style="background:#F7EEE2;border-radius:9px;padding:9px 11px;margin-top:6px">'+
+        '<div class="pe-lbl">Allergens — tap every one in this dish</div><div>'+
+        codes.map(function(x){ return chip(a.list.indexOf(x)>=0, peEsc(x+(PE_ALG_NAMES[x]?' · '+PE_ALG_NAMES[x]:'')), 'peSmDishCode('+i+','+k+',\''+peEsc(x)+'\')'); }).join('')+
+        chip(a.known && !a.list.length, 'No allergens', 'peSmDishCode('+i+','+k+',\'\')')+'</div>'+
+        '<div class="pe-lbl" style="margin-top:6px">Description</div>'+
+        '<input class="pe-in" id="pe-sm-ddesc" value="'+peEsc(desc)+'" placeholder="What is in it, on one line" oninput="peSmDishDesc('+i+','+k+',this.value)">'+
+        '<div style="font-size:11px;color:#4F4535;margin-top:5px">Press Save menu at the bottom to keep it.</div></div>';
+    }
+    return h+'</div>';
   }).join('');
   return '<div style="margin-top:7px;font-size:11px;color:#6E5844">'+
     '<div style="font-size:10px;letter-spacing:1px;color:#4F4535;text-transform:uppercase">What the guest will read</div>'+
     rows+'</div>';
+}
+function peSmMissingHTML(){
+  var miss = peSmMissingAllergens();
+  if(!miss.length) return '';
+  return '<div style="margin-top:10px;background:#FAEEDA;border:1px solid #E4C98A;border-radius:9px;padding:10px 12px;font-size:12px;color:#854F0B">'+
+    '<b>'+miss.length+' dish'+(miss.length>1?'es have':' has')+' no allergens recorded.</b> '+
+    'This menu cannot be printed or sent to a guest until '+(miss.length>1?'they are':'it is')+' filled in: '+
+    peEsc(miss.join(', '))+'. Tap <b>Add allergens</b> beside '+(miss.length>1?'each dish':'the dish')+' above.</div>';
+}
+// Redraws only the lists, never the page: a full render would take the cursor
+// out of the box the chef is typing a new dish into.
+function peSmReadRefresh(){
+  peSmSync();
+  (peState.smDraft||[]).forEach(function(c,i){
+    var el = document.getElementById('pe-sm-read-'+i); if(el) el.innerHTML = peSmCourseReadout(c,i);
+  });
+  var m = document.getElementById('pe-sm-miss'); if(m) m.innerHTML = peSmMissingHTML();
+}
+function peSmDishOpen(i, k){
+  peSmSync();
+  var n = peSmDishesOf((peState.smDraft||[])[i])[k]; if(!n) return;
+  peState.smDishOpen = peState.smDishOpen===n ? null : n;
+  peSmReadRefresh();
+}
+// One dish has one answer, whichever course of this menu it sits in. smKnown is
+// updated with it, or peSmSync would bring the old answer straight back.
+function peSmDishSet(n, field, v){
+  var known = peState.smKnown = peState.smKnown || {};
+  known[n] = known[n] || {};
+  if(v===null) delete known[n][field]; else known[n][field] = v;
+  (peState.smDraft||[]).forEach(function(c){
+    if(peSmDishesOf(c).indexOf(n)<0) return;
+    var map = Object.assign({}, c[field]||{});
+    if(v===null) delete map[n]; else map[n] = v;
+    c[field] = Object.keys(map).length ? map : null;
+  });
+}
+function peSmDishCode(i, k, code){
+  peSmSync();
+  var c = (peState.smDraft||[])[i], n = peSmDishesOf(c)[k]; if(!n) return;
+  var a = peAlgOf(c, n), list = a.list.slice(), at = list.indexOf(code), next;
+  if(!code) next = (a.known && !list.length) ? null : [];
+  else { if(at>=0) list.splice(at,1); else list.push(code); next = list.length ? list.sort() : null; }
+  // Older menus keep the codes inside the description. Move them out, or
+  // unticking one here would let the old text answer for the dish again.
+  var clean = peDescOf(c, n);
+  if(c.desc && c.desc[n]!=null && c.desc[n]!==clean) peSmDishSet(n, 'desc', clean || null);
+  peSmDishSet(n, 'allg', next);
+  peSmReadRefresh();
+}
+function peSmDishDesc(i, k, v){
+  var c = (peState.smDraft||[])[i], n = peSmDishesOf(c)[k]; if(!n) return;
+  var a = peAlgOf(c, n);
+  if(a.known && !(c.allg && Object.prototype.hasOwnProperty.call(c.allg, n))) peSmDishSet(n, 'allg', a.list);
+  peSmDishSet(n, 'desc', String(v||'').trim() || null);
 }
 // Top up a menu that is already saved — Giambartolo and anything else added
 // before the à la carte lookup existed — without re-uploading the Word file.
@@ -9940,14 +10038,7 @@ function peRenderSetMenuLib(festive){
         '<button class="pe-btn sec sm" onclick="peSmFillNow()">Fill descriptions &amp; allergens from our à la carte</button></div>'+
       // Say it here, in the editor, rather than let the guest find it. This is
       // the one thing a menu typed from Word cannot know about itself.
-      (function(){
-        var miss = peSmMissingAllergens();
-        if(!miss.length) return '';
-        return '<div style="margin-top:10px;background:#FAEEDA;border:1px solid #E4C98A;border-radius:9px;padding:10px 12px;font-size:12px;color:#854F0B">'+
-          '<b>'+miss.length+' dish'+(miss.length>1?'es have':' has')+' no allergens recorded.</b> '+
-          'This menu cannot be printed or sent to a guest until '+(miss.length>1?'they are':'it is')+' filled in: '+
-          peEsc(miss.join(', '))+'.</div>';
-      })()+
+      '<div id="pe-sm-miss">'+peSmMissingHTML()+'</div>'+
       '<div style="margin-top:12px"><div class="pe-lbl">Kitchen cost / guest (AED) — chef’s number, never shown to guests</div>'+
       '<input class="pe-in" id="pe-sm-cost" type="number" min="0" style="max-width:190px" value="'+peEsc(costVal)+'" placeholder="what it costs to produce"></div>'+
       '<div style="margin-top:12px"><div class="pe-lbl">Price / guest (AED)</div>'+priceRow+'</div>'+
