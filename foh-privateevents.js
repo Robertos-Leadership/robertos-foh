@@ -8427,7 +8427,7 @@ function peTmSheetHTML(editable){
     });
     h += '</div>';
   });
-  var legend = ['A','D','E','H','N','R','S','V'].filter(function(k){ return used[k]; })
+  var legend = ['A','D','E','G','H','N','R','S','V'].filter(function(k){ return used[k]; })
                  .map(function(k){ return k+' - '+PE_ALG_NAMES[k]; }).join(' | ');
   h += '</div><div class="ft">Our Chefs will do their best to accommodate your dietary requirements, please inform your waiter.'+
        // The VAT line is meaningless without a price, so it only appears with one.
@@ -8573,7 +8573,11 @@ function peRenderTableMenu(){
 // menu that actually carries it — an unexplained (A) on a guest's menu is
 // worse than a slightly longer line. Austin's own line has a missing pipe
 // ("H- Homemade N - Nuts"); that is a typo, not a standard, so it is not copied.
-var PE_ALG_NAMES = { A:'Alcohol', D:'Dairy', E:'Egg', H:'Homemade', N:'Nuts', R:'Raw', S:'Shellfish', V:'Vegetarian' };
+//
+// G is back since 21 Dec 2026 (Francesco: "Add gluten"). Other guest pages
+// already explain "G gluten", so a dish nobody could mark read as gluten free.
+// Like A, it is printed only on a menu that actually carries it.
+var PE_ALG_NAMES = { A:'Alcohol', D:'Dairy', E:'Egg', G:'Gluten', H:'Homemade', N:'Nuts', R:'Raw', S:'Shellfish', V:'Vegetarian' };
 // Read from the finished page, not from the data behind it. Three different
 // documents build their dishes three different ways (a set menu's courses, a
 // canapé list, à la carte lines), and a legend derived from any one shape would
@@ -8586,7 +8590,7 @@ function peAlgLegend(html){
   (String(html||'').match(/class="codes">[^<]*<\/span>/g) || []).forEach(function(s){
     s.replace(/\(([A-Za-z]{1,3})\)/g, function(_, c){ used[c.toUpperCase()] = 1; return ''; });
   });
-  var order = ['A','D','E','H','N','R','S','V'].filter(function(k){ return used[k]; });
+  var order = ['A','D','E','G','H','N','R','S','V'].filter(function(k){ return used[k]; });
   if(!order.length) return '';
   return '<br>'+order.map(function(k){ return k+' - '+PE_ALG_NAMES[k]; }).join(' | ');
 }
