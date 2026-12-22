@@ -8909,12 +8909,17 @@ var CHK_ITEMS={
     'Check and adjust the setup in Cortina & Giardino (ashtrays, alignment).',
     'Open the Pergola in the Terrazza and Cortina before service.',
     'Lights in correct setup and music ON at the right volume.',
+    'All lamps fully charged and tested before placing; planter lights in position, pointing away from guests.',
     'Re-check opening checklist.'
   ],
   closing:[
-    'Place all Restaurant lamps on charge.',
+    // Lamp lines: Lamp Charging SOP from Alessandro Longhi, 22 Dec 2026.
+    'Collect all table lamps (Restaurant and Outdoor) and planter lights once guests have left the area, and switch them off.',
+    'Clean each lamp with a soft cloth and check it for damage.',
+    'Sort the lamps by area and place them in their charging stations with the correct chargers.',
+    'Check every lamp\u2019s charging light, one by one; cables tidy and charging stations clean.',
+    'Report any damaged lamp, faulty charger or missing equipment to the closing manager.',
     'Return all lamp stands to the cabinet.',
-    'Place the Outdoor lamps on charge.',
     'Ensure all service stations are clean, organized and fully stocked for next day.',
     'Clean & sanitize side station.',
     'Reset all tables to the standard setup.',
@@ -8926,6 +8931,7 @@ var CHK_ITEMS={
     'POS and printers turned off.',
     'Close all umbrellas in Giardino.',
     'Close all curtains before leaving.',
+    'Closing manager has seen every lamp collected and on charge.',
     'Re-check closing checklist.'
   ]
 };
