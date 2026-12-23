@@ -552,7 +552,8 @@ async function fohLoadHubStats(){
     }
   }catch(e){}
   try{
-    var s = await sb.from('stock_take_sheets').select('month').eq('venue_id','robertos-difc').order('month',{ascending:false}).limit(1);
+    // Breakage (23 Dec 2026) lives in the same tables but is not stock — keep it out of this tile.
+    var s = await sb.from('stock_take_sheets').select('month').eq('venue_id','robertos-difc').neq('dept','breakage').order('month',{ascending:false}).limit(1);
     if(!s.error && s.data && s.data[0]){
       var mo = s.data[0].month;
       var t2 = new Date();
@@ -561,8 +562,8 @@ async function fohLoadHubStats(){
       // aggregate ACROSS all sections for the latest month (no dept filter) —
       // stock take is now split Bar Food / Non Alcoholic / Alcoholic / Wine /
       // Coffee & Tea / Tobacco, so the home stat sums the whole count.
-      var cRes = await sb.from('stock_take_counts').select('item_id',{count:'exact',head:true}).eq('venue_id','robertos-difc').eq('month',mo);
-      var iRes = await sb.from('stock_take_items').select('id',{count:'exact',head:true}).eq('venue_id','robertos-difc').eq('month',mo).eq('active',true);
+      var cRes = await sb.from('stock_take_counts').select('item_id',{count:'exact',head:true}).eq('venue_id','robertos-difc').eq('month',mo).neq('dept','breakage');
+      var iRes = await sb.from('stock_take_items').select('id',{count:'exact',head:true}).eq('venue_id','robertos-difc').eq('month',mo).eq('active',true).neq('dept','breakage');
       var prog = (cRes.count!=null && iRes.count) ? Math.min(cRes.count, iRes.count)+'/'+iRes.count+' counted \u00b7 ' : '';
       setStat('stocktake', left<=3?'#B00020':'#A88930', prog+'month-end in '+left+(left===1?' day':' days'));
     }

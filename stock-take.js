@@ -38,8 +38,21 @@ var STOCK_DEPTS = [
   { key:'alcoholic', label:'Alcoholic',     fileHint:{ any:['alcoholic'], notAny:['non alcoholic','non-alcoholic'] } },
   { key:'wine',      label:'Wine',          fileHint:{ any:['wine'] } },
   { key:'coffeetea', label:'Coffee & Tea',  fileHint:{ any:['coffee'] } },
-  { key:'tobacco',   label:'Tobacco',       fileHint:{ any:['tobacco'] } }
+  { key:'tobacco',   label:'Tobacco',       fileHint:{ any:['tobacco'] } },
+  // Breakage (added 23 Dec 2026, asked for by Alessandro through Tell us): the
+  // month's broken glass / crockery / equipment, uploaded from a file. It is NOT
+  // stock — it stays out of the "also on another section" warnings and out of
+  // the home stock-take tile. The file carries the quantities, so the upload
+  // brings them in as counts (see stParseBreakRows / stApplyUpload).
+  { key:'breakage',  label:'Breakage',      fileHint:{ any:['breakage','broken','breakages'] }, kind:'breakage' }
 ];
+function stIsBreak(){ var d=STOCK_DEPTS.find(function(x){ return x.key===stDept; }); return !!(d && d.kind==='breakage'); }
+// What the sheet is called on screen, in the email, the Excel and the print.
+function stSheetName(){ return stIsBreak() ? 'Breakage' : stDeptLabel()+' Stock Take'; }
+// Breakage is uploaded by whoever keeps the month's breakage list, not only
+// the admin codes. Replacing a list that has numbers in it still needs
+// "Clear all counts" first, which stays admin-only (anti-wipe guard).
+function stCanUpload(){ return stIsSuper() || (!!stUser && stIsBreak()); }
 
 // Review & send recipients (FOH). To Aung; cc Asarudeen.
 // ⚠ This list is hardcoded, so a leaver keeps receiving the venue's stock take
@@ -274,12 +287,12 @@ async function stLoadItems(){
 var stOther = {};   // ref-key -> [{ dept, label, qty, unit, value }]
 async function stLoadOtherDepts(){
   stOther = {};
-  if(!stMonth || !stItems.length) return;
+  if(!stMonth || !stItems.length || stIsBreak()) return;
   var sh = await sb.from('stock_take_sheets').select('dept,month').eq('venue_id',STOCK_VENUE).neq('dept',stDept);
   if(sh.error) return;
   var latest = {};
   // only the six live sections — the retired combined list is history, not a second count
-  var live = {}; STOCK_DEPTS.forEach(function(x){ live[x.key] = 1; });
+  var live = {}; STOCK_DEPTS.forEach(function(x){ if(x.kind!=='breakage') live[x.key] = 1; });
   stSortKeysDesc(sh.data).forEach(function(r){ if(live[r.dept] && !latest[r.dept]) latest[r.dept] = r.month; });
   var mine = {}; stItems.forEach(function(it){ mine[stRefKey(it)] = 1; });
   var depts = Object.keys(latest);
@@ -755,11 +768,13 @@ function stRender(){
   }
   if(!stMonth){
     root.innerHTML = deptBar +
-      '<div class="st-title">'+stEsc(stDeptLabel())+' Stock Take</div>'+
-      '<div class="st-sub">No month loaded yet</div>'+
+      '<div class="st-title">'+stEsc(stSheetName())+'</div>'+
+      '<div class="st-sub">'+(stIsBreak()?'No breakage uploaded yet':'No month loaded yet')+'</div>'+
       stGateHtml()+
-      (stIsSuper()
-        ? '<div style="padding:14px"><button class="st-btn" style="flex:none" onclick="stShowUpload()">Upload this month\'s list (.xls)</button></div>'
+      (stCanUpload()
+        ? '<div style="padding:14px"><button class="st-btn" style="flex:none" onclick="stShowUpload()">'+(stIsBreak()?'Upload this month\'s breakage (.xls / .xlsx)':'Upload this month\'s list (.xls)')+'</button></div>'
+        : stIsBreak()
+          ? '<div class="st-nodata">Enter your employee ID, then upload the month\'s breakage file.</div>'
         : stUser
           ? '<div class="st-nodata">No list for this month yet — ask the cost controller or an admin (code 1212 / 0000 / 2468) to upload it.</div>'
           : '<div class="st-nodata">Enter your employee ID, then ask an admin to upload this month\'s list.</div>');
@@ -769,13 +784,15 @@ function stRender(){
 
   root.innerHTML =
     deptBar +
-    '<div class="st-title">'+stEsc(stDeptLabel())+' Stock Take · '+stEsc(monLabel)+'</div>'+
-    '<div class="st-sub">'+stItems.length+' items · shared live · tap a quantity to count</div>'+
+    '<div class="st-title">'+stEsc(stSheetName())+' · '+stEsc(monLabel)+'</div>'+
+    '<div class="st-sub">'+(stIsBreak()
+      ? stItems.length+' lines · from the uploaded file · tap a quantity to correct it'
+      : stItems.length+' items · shared live · tap a quantity to count')+'</div>'+
     (stIsLocked() ? '<div class="st-lockbanner">🔒 This month is <b>locked</b>'+(stSheet.locked_by_name?' by '+stEsc(stSheet.locked_by_name):'')+' — counts can no longer be entered, added to, or cleared. Email/Excel/Print still work.</div>' : '')+
     stGateHtml()+
     '<div class="st-cards">'+
-      '<div class="st-card dark"><div class="st-num" id="st-grand">'+stMoney(stGrandTotal())+'</div><div class="st-label">Counted value (all)</div></div>'+
-      '<div class="st-card"><div class="st-num"><span id="st-counted">'+stCountedCount()+'</span> / '+stItems.length+'</div><div class="st-label">Items counted</div></div>'+
+      '<div class="st-card dark"><div class="st-num" id="st-grand">'+stMoney(stGrandTotal())+'</div><div class="st-label">'+(stIsBreak()?'Breakage value':'Counted value (all)')+'</div></div>'+
+      '<div class="st-card"><div class="st-num"><span id="st-counted">'+stCountedCount()+'</span> / '+stItems.length+'</div><div class="st-label">'+(stIsBreak()?'Lines with a quantity':'Items counted')+'</div></div>'+
     '</div>'+
     (STOCK_SHOW_PREV && stPrevTotal>0 ? '<div class="st-prevtotal">Last month ('+stEsc(stPrevLabel)+') closing value: <b>'+stMoney(stPrevTotal)+'</b> · shown per item below for reference</div>' : '')+
     '<div class="st-toolbar">'+
@@ -790,7 +807,7 @@ function stRender(){
         '<option value=""'+(stSortBy===''?' selected':'')+'>List order</option>'+
         '<option value="value"'+(stSortBy==='value'?' selected':'')+'>Highest value first</option>'+
       '</select>'+
-      (stIsSuper()?'<button class="st-btn" style="flex:none" onclick="stShowUpload()">Upload month</button>':'')+
+      (stCanUpload()?'<button class="st-btn" style="flex:none" onclick="stShowUpload()">'+(stIsBreak()?'Upload breakage':'Upload month')+'</button>':'')+
     '</div>'+
     // Ingredients / Batches — only where the list actually holds both kinds, so
     // a section without prep items never grows a control that does nothing.
@@ -816,7 +833,8 @@ function stRender(){
         '<select class="st-select" style="flex:none;height:46px" title="Voice language — set it to the section you are counting" onchange="stVoiceLang=this.value">'+
           ['en-GB','fr-FR','it-IT'].map(function(L){ var lbl={'en-GB':'EN','fr-FR':'FR','it-IT':'IT'}[L]; return '<option value="'+L+'"'+(stVoiceLang===L?' selected':'')+'>'+lbl+'</option>'; }).join('')+
         '</select></div>' : '')+
-    (stUser && !stIsLocked() ?'<div style="padding:4px 14px 0;font-size:12px;color:#4F4535;line-height:1.4">Type the <b>total</b> you counted in the white box. Use the green <b>+ add</b> box to add onto a count someone already started (e.g. a second person or the store-room).'+(stVoiceSupported()?' Or tap <b>🎤 Count by voice</b> and say the item and how many.':'')+'</div>':'')+
+    (stUser && !stIsLocked() && stIsBreak() ?'<div style="padding:4px 14px 0;font-size:12px;color:#4F4535;line-height:1.4">The quantities came from the breakage file. Wrong number? Type the right one in the white box. Something missing? Use <b>+ Add missing item</b>.</div>':'')+
+    (stUser && !stIsLocked() && !stIsBreak() ?'<div style="padding:4px 14px 0;font-size:12px;color:#4F4535;line-height:1.4">Type the <b>total</b> you counted in the white box. Use the green <b>+ add</b> box to add onto a count someone already started (e.g. a second person or the store-room).'+(stVoiceSupported()?' Or tap <b>🎤 Count by voice</b> and say the item and how many.':'')+'</div>':'')+
     stOtherBanner()+
     '<div id="st-rows"></div>'+
     '<button class="st-addbtn" onclick="stShowAdd()">+ Add missing item</button>';
@@ -1049,23 +1067,23 @@ function stReportHtml(){
   return {
     countedLines: stCountedCount(),
     html: '<div style="font-family:Arial,Helvetica,sans-serif;color:#2a1a10;max-width:680px">'+
-      '<h1 style="font-family:Georgia,serif;color:#410207;margin:0 0 2px">Roberto\'s — '+stEsc(stDeptLabel())+' Stock Take</h1>'+
+      '<h1 style="font-family:Georgia,serif;color:#410207;margin:0 0 2px">Roberto\'s — '+stEsc(stSheetName())+'</h1>'+
       '<div style="font-size:13px;color:#7a1218;margin-bottom:6px">'+stEsc(monLabel)+' · '+stCountedCount()+' of '+stItems.length+' items counted</div>'+
-      '<div style="font-size:16px;color:#410207;font-weight:bold;margin-bottom:12px">Total stock value: '+stMoney(grand)+'</div>'+
+      '<div style="font-size:16px;color:#410207;font-weight:bold;margin-bottom:12px">'+(stIsBreak()?'Total breakage value: ':'Total stock value: ')+stMoney(grand)+'</div>'+
       '<table style="border-collapse:collapse;width:100%;font-size:13px"><thead><tr>'+
         '<th style="text-align:left;padding:5px 8px;border-bottom:2px solid #410207">Item</th>'+
-        '<th style="text-align:right;padding:5px 8px;border-bottom:2px solid #410207">Counted</th>'+
+        '<th style="text-align:right;padding:5px 8px;border-bottom:2px solid #410207">'+(stIsBreak()?'Broken':'Counted')+'</th>'+
         '<th style="text-align:right;padding:5px 8px;border-bottom:2px solid #410207">Price</th>'+
         '<th style="text-align:right;padding:5px 8px;border-bottom:2px solid #410207">Value</th></tr></thead>'+
         '<tbody>'+body+'</tbody></table>'+
-      '<div style="font-size:11px;color:#4F4535;margin-top:14px">Sent from Roberto\'s FOH App · Stock Take</div></div>'
+      '<div style="font-size:11px;color:#4F4535;margin-top:14px">Sent from Roberto\'s FOH App · '+(stIsBreak()?'Breakage':'Stock Take')+'</div></div>'
   };
 }
 
 // ── Excel export (matches the cost controller's layout so it drops back in) ──
 function stExcelAoa(){
   var monLabel = stPeriodLabel(stMonth);
-  var aoa = [["ROBERTO'S DIFC"], ['Stock Take List - '+stDeptLabel()+' — '+monLabel], [],
+  var aoa = [["ROBERTO'S DIFC"], [(stIsBreak()?'Breakage List — ':'Stock Take List - '+stDeptLabel()+' — ')+monLabel], [],
     ['Item Group','Article','Article Name','Unit','Ave.Price','Qty','Total Value']];
   var grand = 0;
   stItems.forEach(function(it){
@@ -1088,7 +1106,7 @@ async function stExcelBook(){
   stXlSheet(wb, stDeptLabel(), stExcelAoa(), [22,12,42,18,10,8,12]);
   return wb.xlsx.writeBuffer();
 }
-function stExcelName(){ return "Roberto's "+stDeptLabel()+" Stock Take "+stMonth+".xlsx"; }
+function stExcelName(){ return "Roberto's "+stSheetName()+" "+stMonth+".xlsx"; }
 async function stExportExcel(){
   try{
     stXlSave(await stExcelBook(), stExcelName());
@@ -1100,7 +1118,7 @@ function stPrint(){
   var out = stReportHtml();
   var w = window.open('','_blank');
   if(!w){ alert('Pop-up blocked — allow pop-ups to print.'); return; }
-  w.document.write('<html><head><title>Roberto\'s '+stEsc(stDeptLabel())+' Stock Take</title></head><body style="margin:28px">'+out.html+'</body></html>');
+  w.document.write('<html><head><title>Roberto\'s '+stEsc(stSheetName())+'</title></head><body style="margin:28px">'+out.html+'</body></html>');
   w.document.close(); w.focus(); setTimeout(function(){ w.print(); }, 250);
 }
 
@@ -1111,7 +1129,7 @@ function stReviewSend(){
   var box=document.createElement('div');
   box.id='st-send-modal'; box.className='st-modal';
   box.innerHTML='<div class="st-modal-box" onclick="event.stopPropagation()">'+
-    '<div style="font-weight:700;color:#410207;margin-bottom:4px">Send '+stEsc(stDeptLabel())+' stock take to Aung</div>'+
+    '<div style="font-weight:700;color:#410207;margin-bottom:4px">Send '+stEsc(stIsBreak()?'breakage':stDeptLabel()+' stock take')+' to Aung</div>'+
     '<div style="font-size:12px;color:#4F4535;margin-bottom:14px">cc '+stEsc(STOCK_EMAIL_CC.join(', '))+'. Choose a format:</div>'+
     '<button class="st-btn" style="width:100%;margin-bottom:10px;text-align:left;height:auto;padding:10px 12px" onclick="stSendEmail(\'excel\')"><b>Excel file</b><br><span style="font-size:11px;color:#4F4535">attached spreadsheet — for Aung\'s system</span></button>'+
     '<button class="st-btn" style="width:100%;margin-bottom:14px;text-align:left;height:auto;padding:10px 12px" onclick="stSendEmail(\'digital\')"><b>Digital format</b><br><span style="font-size:11px;color:#4F4535">the in-app layout, inside the email</span></button>'+
@@ -1123,11 +1141,11 @@ function stReviewSend(){
 async function stSendEmail(mode){
   var statusEl=document.getElementById('st-send-status');
   var monLabel = stPeriodLabel(stMonth);
-  var body={ to:STOCK_EMAIL_TO, cc:STOCK_EMAIL_CC, subject:stDeptLabel()+' Stock Take — '+monLabel };
+  var body={ to:STOCK_EMAIL_TO, cc:STOCK_EMAIL_CC, subject:stSheetName()+' — '+monLabel };
   try{
     if(statusEl){ statusEl.style.color='#8a7a55'; statusEl.textContent='Sending…'; }
     if(mode==='excel'){
-      body.html='<p style="font-family:Arial,Helvetica,sans-serif;color:#2a1a10">Please find attached the '+stEsc(stDeptLabel())+' Stock Take for '+monLabel+'.<br>Total stock value: <b>'+stMoney(stGrandTotal())+'</b> · '+stCountedCount()+' of '+stItems.length+' items counted.</p>';
+      body.html='<p style="font-family:Arial,Helvetica,sans-serif;color:#2a1a10">Please find attached the '+stEsc(stSheetName())+' for '+monLabel+'.<br>'+(stIsBreak()?'Total breakage value':'Total stock value')+': <b>'+stMoney(stGrandTotal())+'</b> · '+stCountedCount()+' of '+stItems.length+' items counted.</p>';
       body.attachments=[{ filename:stExcelName(), content:stXlBase64(await stExcelBook()) }];
     } else {
       body.html=stReportHtml().html;
@@ -1505,15 +1523,17 @@ function stGuessDate(rows){
 }
 function stShowUpload(){
   if(!stUser){ toast('Enter your employee ID first.', true); return; }
-  if(!stIsSuper()){ toast('Only an admin code (1212 / 0000 / 2468) can upload/replace the month\'s list.', true); return; }
+  if(!stCanUpload()){ toast('Only an admin code (1212 / 0000 / 2468) can upload/replace the month\'s list.', true); return; }
   var old=document.getElementById('st-up-modal'); if(old) old.remove();
   var box=document.createElement('div');
   box.id='st-up-modal'; box.className='st-modal';
   box.innerHTML='<div class="st-modal-box" onclick="event.stopPropagation()">'+
-    '<div style="font-weight:700;color:#410207;margin-bottom:6px">Upload '+stEsc(stDeptLabel())+' stock take</div>'+
-    '<div style="font-size:12px;color:#4F4535;margin-bottom:10px">Pick the Excel file the cost controller sent (.xls or .xlsx). It becomes the '+stEsc(stDeptLabel())+' count for the date below.</div>'+
+    '<div style="font-weight:700;color:#410207;margin-bottom:6px">Upload '+stEsc(stIsBreak()?'breakage':stDeptLabel()+' stock take')+'</div>'+
+    (stIsBreak()
+      ? '<div style="font-size:12px;color:#4F4535;margin-bottom:10px">Pick the month\'s breakage file (.xls or .xlsx). It needs a header row with the item name and the quantity broken; price or value, code, unit and reason are read if they are there. Each row comes in as one line, with its quantity.</div>'
+      : '<div style="font-size:12px;color:#4F4535;margin-bottom:10px">Pick the Excel file the cost controller sent (.xls or .xlsx). It becomes the '+stEsc(stDeptLabel())+' count for the date below.</div>')+
     '<input type="file" id="st-up-file" accept=".xls,.xlsx" style="margin-bottom:10px" onchange="stUploadPreview()">'+
-    '<label style="font-size:12px;color:#4F4535">Date counted</label>'+
+    '<label style="font-size:12px;color:#4F4535">'+(stIsBreak()?'Breakage up to (date)':'Date counted')+'</label>'+
     '<input id="st-up-month" type="date" style="margin:4px 0 4px">'+
     '<div style="font-size:11px;color:#4F4535;margin-bottom:10px;line-height:1.4">Each date is a separate count kept for good. Counting twice in a month? Use the real date of each one — the earlier count is never touched.</div>'+
     '<div id="st-up-status" style="font-size:12px;color:#7a1218;min-height:16px;margin-bottom:8px"></div>'+
@@ -1531,6 +1551,7 @@ async function stUploadPreview(){
     await stLoadXLSX();
     var rows=stReadRows(await f.arrayBuffer());
     var guess=stGuessDate(rows); var monthEl=document.getElementById('st-up-month'); if(guess) monthEl.value=guess;
+    if(stIsBreak()){ stBreakPreview(statusEl, f, rows, monthEl.value); return; }
     var items=stParseRows(rows);
     if(items.length){
       var mism = !stFileMatchesDept(f.name);
@@ -1568,6 +1589,87 @@ function stParseRows(rows){
   }
   return items;
 }
+// ── Breakage file reader ──
+// There is no fixed breakage layout yet (23 Dec 2026), so this finds the header
+// row by its words instead of by column position. It reads Aung's stock-take
+// layout too (Item Group | Article | Article Name | Unit | Ave.Price | Qty |
+// Total Value) with the Qty filled in. Rules:
+//  · a line needs a name and a quantity above 0; anything else is skipped and counted
+//  · TOTAL rows are skipped, so the file's own total is never added in twice
+//  · with a value column the unit price is value ÷ qty (kept to 6 places), so the
+//    app's total is the file's total to the fil; without one, the price column is used
+//  · the reason, when there is one, becomes the group, so the report reads by reason
+function stBreakHeader(rows){
+  var want = {
+    name:  [/^(article|item)\s*name$/, /^(item\s*)?description$/, /^item$/, /^name$/, /^article\s*description$/],
+    code:  [/^article$/, /^(item|article)?\s*code$/, /^sku$/, /^article\s*(no|#|number)\.?$/],
+    group: [/^item\s*group$/, /^group$/, /^category$/],
+    unit:  [/^unit$/, /^uom$/, /^unit\s*of\s*measure$/],
+    price: [/^ave\.?\s*price$/, /^(unit\s*)?(price|cost)(\s*\(?aed\)?)?$/, /^cost\s*aed$/, /^rate$/],
+    qty:   [/^qty$/, /^quantity$/, /^(qty|no\.?)\s*broken$/, /^broken$/, /^qty\s*broken$/, /^no\.?\s*of\s*pcs$/],
+    value: [/^total\s*value$/, /^value(\s*\(?aed\)?)?$/, /^total(\s*\(?aed\)?)?$/, /^amount(\s*\(?aed\)?)?$/, /^total\s*cost$/],
+    reason:[/^reason$/, /^remarks?$/, /^cause$/, /^comments?$/, /^reason\s*for\s*breakage$/]
+  };
+  for(var r=0;r<Math.min(rows.length,40);r++){
+    var cells=(rows[r]||[]).map(function(x){ return String(x==null?'':x).trim().toLowerCase().replace(/\s+/g,' '); });
+    var col={};
+    Object.keys(want).forEach(function(k){
+      for(var p=0;p<want[k].length && col[k]==null;p++)
+        for(var c=0;c<cells.length;c++){ if(cells[c] && want[k][p].test(cells[c]) && !Object.keys(col).some(function(o){ return col[o]===c; })){ col[k]=c; break; } }
+    });
+    if(col.name!=null && col.qty!=null) return { row:r, col:col };
+  }
+  return null;
+}
+function stParseBreakRows(rows){
+  var h=stBreakHeader(rows);
+  if(!h) return { items:[], error:'No header row with an item name and a quantity column (Qty / Quantity / Broken) was found.' };
+  var col=h.col, items=[], skipped=0, fileTotal=null, noPrice=0;
+  function cell(c,k){ return col[k]==null ? '' : (c[col[k]]==null ? '' : String(c[col[k]]).trim()); }
+  function num(v){ if(v===''||v==null) return null; var n=Number(String(v).replace(/[^0-9.\-]/g,'')); return isFinite(n)?n:null; }
+  for(var i=h.row+1;i<rows.length;i++){
+    var c=rows[i]||[];
+    var name=cell(c,'name');
+    var first=(c.filter(function(x){ return String(x==null?'':x).trim()!==''; })[0]||'');
+    if(/^(grand\s*)?total\b/i.test(name) || /^(grand\s*)?total\b/i.test(String(first).trim())){
+      var tv=num(cell(c,'value')); if(tv!=null) fileTotal=tv; continue;
+    }
+    if(name===''){ if(c.some(function(x){ return String(x==null?'':x).trim()!==''; })) skipped++; continue; }
+    var qty=num(cell(c,'qty'));
+    if(qty==null || qty<=0){ skipped++; continue; }
+    var value=num(cell(c,'value')), price=num(cell(c,'price'));
+    var unitPrice = (value!=null && value>0) ? Math.round(value/qty*1e6)/1e6 : (price!=null && price>0 ? price : 0);
+    if(!unitPrice) noPrice++;
+    var unit=cell(c,'unit');
+    var group=cell(c,'reason') || cell(c,'group') || 'Breakage';
+    items.push({ item_group:group, code:cell(c,'code'), name:name, unit:unit, price:unitPrice,
+      units:[{unit:unit,price:unitPrice}], sort_order:items.length+1, qty:qty, fileValue:value });
+  }
+  var appTotal=items.reduce(function(t,it){ return t+Math.round(it.price*it.qty*100)/100; },0);
+  var rowSum=items.some(function(it){ return it.fileValue!=null; })
+    ? items.reduce(function(t,it){ return t+(it.fileValue||0); },0) : null;
+  return { items:items, skipped:skipped, noPrice:noPrice, appTotal:Math.round(appTotal*100)/100,
+    fileTotal: fileTotal!=null ? fileTotal : (rowSum!=null ? Math.round(rowSum*100)/100 : null) };
+}
+// One sentence about what the file holds, and whether its total agrees with ours.
+function stBreakSummary(p){
+  var s=p.items.length+' line'+(p.items.length===1?'':'s')+' · total '+stMoney(p.appTotal);
+  var warn=false;
+  if(p.fileTotal!=null){
+    if(Math.abs(p.fileTotal-p.appTotal)<0.005) s+=' · matches the file\'s total';
+    else { s+=' · ⚠ the file says '+stMoney(p.fileTotal)+' — check the file before you send it'; warn=true; }
+  }
+  if(p.skipped) s+=' · '+p.skipped+' row'+(p.skipped===1?'':'s')+' skipped (no name or no quantity)';
+  if(p.noPrice){ s+=' · ⚠ '+p.noPrice+' line'+(p.noPrice===1?' has':'s have')+' no price or value, so '+(p.noPrice===1?'it counts':'they count')+' as AED 0'; warn=true; }
+  return { text:s, warn:warn };
+}
+function stBreakPreview(statusEl, f, rows, month){
+  var p=stParseBreakRows(rows);
+  if(!p.items.length){ statusEl.style.color='#7a1218'; statusEl.textContent=p.error||'No breakage lines found — each line needs a name and a quantity above 0.'; return; }
+  var sm=stBreakSummary(p), mism=!stFileMatchesDept(f.name);
+  statusEl.style.color=(sm.warn||mism)?'#b06a00':'#1B6F44';
+  statusEl.textContent=(mism?'⚠ The file name doesn’t say breakage — check it is the right file. ':'')+sm.text+' · for '+stPeriodLabel(month)+'.';
+}
 async function stHandleUpload(){
   var statusEl=document.getElementById('st-up-status');
   var f=document.getElementById('st-up-file').files[0];
@@ -1577,13 +1679,15 @@ async function stHandleUpload(){
     await stLoadXLSX();
     var rows=stReadRows(await f.arrayBuffer());
     var month=document.getElementById('st-up-month').value||stGuessDate(rows);
-    var items=stParseRows(rows);
-    if(!items.length){ statusEl.style.color='#7a1218'; statusEl.textContent='No items found — is this the right file?'; return; }
+    var brk=stIsBreak() ? stParseBreakRows(rows) : null;
+    var items=brk ? brk.items : stParseRows(rows);
+    if(!items.length){ statusEl.style.color='#7a1218'; statusEl.textContent=(brk&&brk.error)||'No items found — is this the right file?'; return; }
     if(!stFileMatchesDept(f.name) && !confirm('This file is named "'+f.name+'", which doesn’t match the "'+stDeptLabel()+'" section you’re uploading to.\n\nLoad it into '+stDeptLabel()+' anyway?')){ statusEl.textContent='Cancelled — pick the '+stDeptLabel()+' file, or switch to the matching section first.'; return; }
     statusEl.textContent='Saving '+items.length+' items for '+stPeriodLabel(month)+'…';
     await stApplyUpload(month, items, f.name);
     var m=document.getElementById('st-up-modal'); if(m) m.remove();
-    toast('✓ Loaded '+items.length+' '+stDeptLabel()+' items for '+stPeriodLabel(month)+'.');
+    if(brk){ var sm=stBreakSummary(brk); toast((sm.warn?'⚠ ':'✓ ')+'Breakage for '+stPeriodLabel(month)+': '+sm.text, sm.warn); }
+    else toast('✓ Loaded '+items.length+' '+stDeptLabel()+' items for '+stPeriodLabel(month)+'.');
   }catch(e){
     if(String(e.message)==='cancelled'){ statusEl.textContent='Cancelled.'; return; }
     statusEl.style.color='#7a1218'; statusEl.textContent='Upload failed: '+e.message;
@@ -1606,7 +1710,7 @@ async function stApplyUpload(month, items, filename){
       lbl+' already has '+cRes.count+' quantities entered, so it will not be overwritten.\n\n'+
       'If this is a NEW count, change "Date counted" to the day it was counted — the '+lbl+' count is then kept as well.\n\n'+
       'If you really do mean to replace '+lbl+', use "Clear all counts" first.');
-    if(!confirm('A '+stDeptLabel()+' stock take for '+lbl+' already exists, with nothing counted yet. Replace its item list?')) throw new Error('cancelled');
+    if(!confirm('A '+stSheetName()+' for '+lbl+' already exists, with nothing counted yet. Replace its item list?')) throw new Error('cancelled');
   }
   // supabase-js never throws — check each destructive step's .error and abort
   // BEFORE the next one, so a blocked delete can't leave the month half-wiped
@@ -1620,10 +1724,28 @@ async function stApplyUpload(month, items, filename){
   var iS=await sb.from('stock_take_sheets').insert({ venue_id:STOCK_VENUE, dept:stDept, month:month, status:'counting', source_filename:filename, item_count:items.length, uploaded_by:stUser.emp_id, uploaded_by_name:stUser.name });
   if(iS.error) throw new Error('Could not create the sheet: '+iS.error.message);
   var rowsToInsert=items.map(function(it){ return { venue_id:STOCK_VENUE, dept:stDept, month:month, item_group:it.item_group, code:it.code, name:it.name, unit:it.unit, price:it.price, units:it.units, sort_order:it.sort_order, active:true }; });
+  var withQty = items.some(function(it){ return it.qty!=null; });   // breakage files carry quantities
+  var countRows=[];
   for(var i=0;i<rowsToInsert.length;i+=500){
-    var res=await sb.from('stock_take_items').insert(rowsToInsert.slice(i,i+500));
+    var res=await (withQty
+      ? sb.from('stock_take_items').insert(rowsToInsert.slice(i,i+500)).select('id,sort_order')
+      : sb.from('stock_take_items').insert(rowsToInsert.slice(i,i+500)));
     if(res.error) throw new Error(res.error.message);
+    if(withQty){
+      var bySort={}; items.slice(i,i+500).forEach(function(it){ bySort[it.sort_order]=it; });
+      (res.data||[]).forEach(function(row){ var it=bySort[row.sort_order]; if(it && it.qty!=null)
+        countRows.push({ item_id:row.id, venue_id:STOCK_VENUE, dept:stDept, month:month, qty:it.qty, unit:it.unit||null,
+          counted_by:stUser.emp_id, counted_by_name:stUser.name, updated_at:new Date().toISOString() }); });
+    }
   }
+  // The file's quantities, as counts by the person who uploaded it. If this
+  // fails the list is there with nothing counted, so the same file can simply
+  // be uploaded again (the anti-wipe guard only stops a list WITH numbers).
+  for(var j=0;j<countRows.length;j+=500){
+    var rc=await sb.from('stock_take_counts').insert(countRows.slice(j,j+500));
+    if(rc.error) throw new Error('The lines were saved but their quantities were not ('+rc.error.message+'). Upload the same file again.');
+  }
+  if(withQty && countRows.length!==items.length) throw new Error('Only '+countRows.length+' of '+items.length+' quantities were saved. Clear and upload again.');
   stMonth=month; stUnitSel={};
   await stLoadItems(); await stLoadCounts(); await stLoadPrevMonth(); await stLoadOtherDepts();
   stSubscribe(); stRender();
