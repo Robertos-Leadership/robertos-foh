@@ -297,7 +297,7 @@ function renderNav(){
   const active = resolveTab(state.currentTab);
   // Module-scoped nav: Revenue and Operations are single pages reached from the Manager
   // landing — no cross-module links there. Only the Events module keeps its own sub-tabs.
-  if(active==='revenue' || active==='operations' || active==='stocktake' || active==='admin' || active==='privateevents' || active==='reviews' || active==='reservations' || active==='resreports' || active==='bizlunch' || active==='modanight' || active==='cotoletta' || active==='sundaysocial' || active==='actionplan' || active==='audits'){ nav.innerHTML=''; return; }
+  if(active==='revenue' || active==='operations' || active==='stocktake' || active==='admin' || active==='privateevents' || active==='reviews' || active==='reservations' || active==='resreports' || active==='bizlunch' || active==='modanight' || active==='cotoletta' || active==='sundaysocial' || active==='actionplan' || active==='audits' || active==='today'){ nav.innerHTML=''; return; }
   const eventTabs = state.events.slice().sort(eventSort).map(ev=>
     `<div class="nav-tab ${active===eventTab(ev)?'active':''}" data-tab="${eventTab(ev)}" onclick="switchTab('${eventTab(ev)}')">${ev.name}</div>`
   ).join('');
@@ -334,6 +334,7 @@ function moduleOf(t){
   // re-ticked them one by one. Anyone who can see the book can see the reports;
   // money inside them is still gated on Revenue, separately, as everywhere else.
   if(t==='resreports') return 'reservations';
+  if(t==='today') return 'today';   // the dashboard, foh-dashboard.js, 28 Dec 2026
   // Business Lunch took Activations' hub slot (7 Oct 2026) and rides on the same
   // permission, so nobody gains or loses access the day it ships.
   if(t==='bizlunch') return 'events';
@@ -372,6 +373,7 @@ function fohCanAdmin(){ return fohIsAdmin() || fohIsHrOnly(); }
 function fohBlocked(module){
   var m=moduleOf(module);
   if(m==='admin') return !fohCanAdmin();
+  if(m==='today') return false;   // open to every signed-in manager; each block checks its own module
   var mods=(state.access && state.access.modules) ? state.access.modules : FOH_DEFAULT_MODULES;
   if(m==='audits') return !(fohIsAdmin() || mods.indexOf('audit_send')!==-1 || mods.indexOf('audit_read')!==-1);
   return mods.indexOf(m)===-1;
@@ -475,6 +477,7 @@ function applyFohAccess(){
   if(hd) hd.textContent = new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'});
   try{ fohLoadHubStats(); }catch(e){}
   try{ fohLoadLiveTonight(); }catch(e){}
+  if(typeof dshPaint==='function') dshPaint();   // access arrives after a reload: show the right blocks
 }
 // ── Landing live stats: one small fact per module card. Cards render instantly;
 // these fill in afterwards. Every stat is independent and fails silently — a
@@ -4846,7 +4849,7 @@ function enterApp(module){
   // Land in the chosen module — Revenue/Operations go straight there; Events keeps the
   // current Events-family tab (Leaders or an event) but NEVER another module's tab.
   var cur=state.currentTab;
-  var target=(module==='revenue'||module==='operations'||module==='stocktake'||module==='admin'||module==='privateevents'||module==='reviews'||module==='reservations'||module==='resreports'||module==='bizlunch'||module==='modanight'||module==='cotoletta'||module==='sundaysocial'||module==='actionplan'||module==='audits') ? module
+  var target=(module==='revenue'||module==='operations'||module==='stocktake'||module==='admin'||module==='privateevents'||module==='reviews'||module==='reservations'||module==='resreports'||module==='bizlunch'||module==='modanight'||module==='cotoletta'||module==='sundaysocial'||module==='actionplan'||module==='audits'||module==='today') ? module
     : ((cur==='dashboard' || (cur && cur.indexOf('event_')===0)) ? cur : 'dashboard');
   switchTab(target);
 }
@@ -8834,6 +8837,7 @@ function closeFohSchedule(){
   if(window.fohAttTimer){ clearInterval(window.fohAttTimer); window.fohAttTimer = null; }
   if(fohSchedEvRTTimer){ clearTimeout(fohSchedEvRTTimer); fohSchedEvRTTimer = null; }
   if(fohSchedRTChannel){ try{ sb.removeChannel(fohSchedRTChannel); }catch(e){} fohSchedRTChannel = null; }
+  if(typeof dshAfterSchedule==='function') dshAfterSchedule();   // opened from the dashboard: go back there
 }
 
 // ── TAB SWITCHING ──
