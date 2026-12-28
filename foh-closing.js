@@ -16,8 +16,39 @@ function clToday(){ return RC.dubaiBusinessDate(new Date()); }   // shared opera
 function clNum(id){ var el=document.getElementById(id); if(!el) return null; var v=String(el.value||'').trim(); if(v==='') return null; v=Number(v.replace(/[^0-9.\-]/g,'')); return isFinite(v)?v:null; }
 function clVal(id){ var el=document.getElementById(id); return el?String(el.value||'').trim():''; }
 function clEsc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function clCoversLoad(ds){
+  var C=clInit(); C.srCovers=null; C.srCoversError=false;
+  fetch(KITCHEN_URL+'/functions/v1/sevenrooms-sync?covers_actual='+ds,{
+    method:'POST', headers:{'Content-Type':'application/json','Authorization':'Bearer '+KITCHEN_KEY,'x-proxy-secret':KITCHEN_PROXY_SECRET}
+  }).then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); }).then(function(sd){
+    if(clInit().date!==ds) return;
+    if(sd&&sd.ok&&typeof sd.covers==='number') C.srCovers={restaurant:Number(sd.restaurant_covers)||0, lounge:Number(sd.lounge_covers)||0, total:Number(sd.covers)||0};
+    else C.srCoversError=true;   // reached the server but it didn't return usable covers
+    clRecalc();
+  }).catch(function(e){
+    // Say the sync broke, rather than leave a blank line that looks like zero guests.
+    console.warn('[closing] SevenRooms covers fetch failed', e);
+    if(clInit().date===ds){ C.srCoversError=true; clRecalc(); }
+  });
+}
+// Another day picked inside the form. Nothing typed yet: open that day. Something typed: it moves
+// with the form, unless that day already has a report, which it would overwrite.
+async function clDateChange(ds){
+  var C=clInit(), el=document.getElementById('cl-date'), was=C.date;
+  if(!ds || ds===was) { if(el) el.value=was; return; }
+  if(!C.dirty){ clOpen(ds); return; }
+  var res; try{ res=await sb.from('closing_reports').select('service_date').eq('service_date',ds).limit(1); }catch(e){ res={error:e}; }
+  if(res.error || C.loadedRow || (res.data||[]).length){
+    if(el) el.value=was;
+    clMsg(res.error?'The date was not changed: the other day could not be checked. Try again.':'The date was not changed. Save or cancel this report first, then open the other day from the list.');
+    return;
+  }
+  C.date=ds; C.loadFailed=null; C.reviews=null; C.revSig=null; C.guest.answers={};
+  if(C.host){ C.host.first=[]; C.host.firstN=null; }
+  clCoversLoad(ds); clReviewsLoad(ds); clHostLoad(ds); clRecalc();
+}
 async function clOpen(ds){
-  var C=clInit(); ds=ds||clToday(); C.date=ds;
+  var C=clInit(); ds=ds||clToday(); C.date=ds; C.dirty=false; C.reviews=null; C.revSig=null; clMsg('');
   var row=null;
   // A failed read must not look like "no report yet": saving the blank form would
   // overwrite the real night. Remember the failure and refuse to save that date.
@@ -30,28 +61,11 @@ async function clOpen(ds){
   C.bad=(row&&Array.isArray(row.comments_bad))?row.comments_bad.slice():[];
   // Any issue on the shift? An old report has no answer saved: a written challenge means yes.
   C.issue={}; CL_SHIFTS.forEach(function(k){ var o=(row&&row.shifts&&row.shifts[k])||{}; C.issue[k]=(o.issue===true||o.issue===false)?o.issue:((o.challenges&&String(o.challenges).trim())?true:null); });
-  clHostInit(row);
+  clHostInit(row); clGuestInit(row);
   // SevenRooms covers SERVED — live from the Kitchen edge function (actual COMPLETE
   // bookings, split by venue: PIEMONTE = Restaurant, everything else = Scala Lounge).
   // Fetched non-blocking so the modal opens immediately; clRecalc re-runs when it lands.
-  C.srCovers=null; C.srCoversError=false;
-  (function(){ var d=ds;
-    fetch(KITCHEN_URL+'/functions/v1/sevenrooms-sync?covers_actual='+d,{
-      method:'POST', headers:{'Content-Type':'application/json','Authorization':'Bearer '+KITCHEN_KEY,'x-proxy-secret':KITCHEN_PROXY_SECRET}
-    }).then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); }).then(function(sd){
-      if(sd&&sd.ok&&typeof sd.covers==='number'){
-        C.srCovers={restaurant:Number(sd.restaurant_covers)||0, lounge:Number(sd.lounge_covers)||0, total:Number(sd.covers)||0};
-      } else {
-        C.srCoversError=true;   // reached the server but it didn't return usable covers
-      }
-      clRecalc();
-    }).catch(function(e){
-      // Network/HTTP/parse failure — surface it so a manager knows the sync broke
-      // (vs. genuinely zero covers), rather than seeing a blank line.
-      console.warn('[closing] SevenRooms covers fetch failed', e);
-      C.srCoversError=true; clRecalc();
-    });
-  })();
+  clCoversLoad(ds);
   // Manager(s) on duty — from the schedule (foh_staff Management + foh_roster working)
   C.onDuty=[]; C.mgrAll=[];
   // (clOnAt is defined at the foot of this file — "is this shift running at hh:mm?")
@@ -66,7 +80,7 @@ async function clOpen(ds){
   }catch(e){}
   document.getElementById('cl-modal').style.display='flex';
   var delBtn=document.getElementById('cl-delete'); if(delBtn) delBtn.style.display = row ? '' : 'none';   // only deletable once saved
-  clFill(row); clRenderComps(); clRenderComments(); clRenderIssues(); clHostRender();
+  clFill(row); clRenderComps(); clRenderIssues(); clHostRender(); clGuestRender();
   clHostLoad(ds);   // not awaited: the form opens at once, the first-time list lands when SevenRooms answers
   // Auto-fill manager on duty for a NEW report (never overwrite a saved one).
   //
@@ -89,27 +103,27 @@ async function clOpen(ds){
     if(amEl && !amEl.value && am.length) amEl.value=am.join(', ');
     if(pmEl && !pmEl.value && pm.length) pmEl.value=pm.join(', ');
   }
-  var od=document.getElementById('cl-onduty'); if(od) od.innerHTML=C.onDuty.length?('&#128197; From schedule — Management on duty: <b>'+C.onDuty.map(function(x){return clEsc(x.name);}).join(', ')+'</b>'):'No Management rostered for this date.';
-  clRecalc();
+  var od=document.getElementById('cl-onduty'); if(od) od.innerHTML=C.onDuty.length?('From the schedule: <b>'+C.onDuty.map(function(x){return clEsc(x.name);}).join(', ')+'</b>'):'No managers on the schedule for this date.';
+  clRecalc(); clOpenFirst(); clReviewsLoad(ds);
 }
-function clClose(){ document.getElementById('cl-modal').style.display='none'; }
+function clClose(){ clearTimeout(clInit().revTimer); document.getElementById('cl-modal').style.display='none'; }
 // Delete a saved closing report (super-user only, e.g. 1212). Removes the report
 // AND its revenue rollup in rev_daily for that date — both keyed by service_date.
 async function clDeleteReport(){
   var C=clInit(); var ds=C.date;
-  if(!ds || !C.loadedRow){ alert('There’s no saved report for this date to delete.'); return; }
+  if(!ds || !C.loadedRow){ clMsg('There is no saved report for this date to delete.'); return; }
   var who = await fohRequireStaffId('delete the closing report for '+ds, null, { codeOnly:true, superOnly:true, title:'Manager code to delete' });
   if(!who) return;
-  if(!confirm('Delete the closing report for '+ds+'?\n\nThis also removes that day’s revenue from the month. This cannot be undone.')) return;
+  if(!(await clAsk('Delete the closing report for '+ds+'? This also removes that day’s revenue from the month. It cannot be undone.','Delete it'))) return;
   var r1=await sb.from('closing_reports').delete().eq('service_date',ds);
-  if(r1.error){ alert('Could not delete the report: '+r1.error.message); return; }
+  if(r1.error){ clMsg('Could not delete the report: '+r1.error.message); return; }
   var r2=await sb.from('rev_daily').delete().eq('service_date',ds);
-  if(r2.error){ alert('Report deleted, but its revenue row for '+ds+' could not be removed:\n'+r2.error.message+'\nClear it in Revenue if needed.'); }
+  if(r2.error){ clMsg('The report is deleted, but its revenue for '+ds+' could not be removed ('+r2.error.message+'). Clear it in Revenue.'); C.loadedRow=null; return; }
   if(typeof fohLogSend==='function') fohLogSend(who, 'closing_report_delete', ds);
   C.loadedRow=null; clClose();
   try{ if(typeof loadRevenue==='function') loadRevenue(); }catch(e){}
   try{ if(typeof renderMain==='function') renderMain(); }catch(e){}
-  alert('The closing report for '+ds+' has been removed.');
+  if(typeof toast==='function') toast('The closing report for '+ds+' has been removed.');
 }
 function clFill(row){
   row=row||{}; function set(id,v){ var el=document.getElementById(id); if(el) el.value=(v!=null?v:''); }
@@ -127,50 +141,174 @@ function clFill(row){
   set('cl-late-fb',(sh.late||{}).feedback); set('cl-late-ch',(sh.late||{}).challenges);
   set('cl-events',row.private_events); set('cl-support',row.support);
 }
-function clAvg(net,cov){ return (net!=null&&cov)?revMoney(net/cov).replace('AED ',''):'—'; }
+function clAvg(net,cov){ return (net!=null&&cov)?(Math.round(net/cov).toLocaleString('en-US')+' per guest'):''; }
+function clHTML(id,h){ var el=document.getElementById(id); if(el) el.innerHTML=h; }
+// The short word on the right of each section. cls: '' plain, 'cl-ok' done, 'cl-todo' something missing.
+function clStat(id,txt,cls){ var el=document.getElementById('cl-s-'+id); if(el){ el.textContent=txt; el.className=cls||''; } }
+function clMsg(t){ var el=document.getElementById('cl-msg'); if(!el) return; el.textContent=t||''; if(t && el.scrollIntoView) el.scrollIntoView({block:'nearest'}); }
+// A yes/no question inside the form (no browser pop-ups). Resolves true only on the named button.
+function clAsk(text,okLabel){
+  return new Promise(function(resolve){
+    var el=document.getElementById('cl-msg'); if(!el){ resolve(false); return; }
+    el.textContent=text;
+    var row=document.createElement('div'); row.style.cssText='display:flex;gap:10px;margin-top:10px';
+    [['Keep it',false],[okLabel,true]].forEach(function(b){ var x=document.createElement('button'); x.type='button'; x.textContent=b[0]; x.onclick=function(){ el.textContent=''; resolve(b[1]); }; row.appendChild(x); });
+    el.appendChild(row); if(el.scrollIntoView) el.scrollIntoView({block:'nearest'});
+  });
+}
+function clTouched(ev){ if(ev && ev.target && ev.target.id==='cl-date') return; clInit().dirty=true; clStatus(); }
+// One section open at a time. 'toggle' does not bubble, so it is caught on the way down.
+document.addEventListener('toggle',function(ev){
+  var d=ev.target; if(!d || !d.open || !d.classList) return;
+  var k=d.classList.contains('cl-sec')?'cl-sec':(d.classList.contains('cl-comp')?'cl-comp':''); if(!k) return;
+  Array.prototype.forEach.call(document.querySelectorAll('details.'+k+'[open]'),function(o){ if(o!==d) o.open=false; });
+},true);
 function clRecalc(){
   var rl=clNum('cl-rl-net'),rlc=clNum('cl-rl-cov'),rd=clNum('cl-rd-net'),rdc=clNum('cl-rd-cov');
   var ll=clNum('cl-ll-net'),llc=clNum('cl-ll-cov'),ld=clNum('cl-ld-net'),ldc=clNum('cl-ld-cov');
-  var g=function(id){return document.getElementById(id);};
-  if(g('cl-rl-avg')) g('cl-rl-avg').textContent=clAvg(rl,rlc);
-  if(g('cl-rd-avg')) g('cl-rd-avg').textContent=clAvg(rd,rdc);
-  if(g('cl-ll-avg')) g('cl-ll-avg').textContent=clAvg(ll,llc);
-  if(g('cl-ld-avg')) g('cl-ld-avg').textContent=clAvg(ld,ldc);
+  clHTML('cl-rl-avg',clAvg(rl,rlc)); clHTML('cl-rd-avg',clAvg(rd,rdc)); clHTML('cl-ll-avg',clAvg(ll,llc)); clHTML('cl-ld-avg',clAvg(ld,ldc));
   var restNet=(rl||0)+(rd||0), lounNet=(ll||0)+(ld||0), tot=restNet+lounNet;
   var restCov=(rlc||0)+(rdc||0), lounCov=(llc||0)+(ldc||0), totCov=restCov+lounCov;
-  if(g('cl-tot')) g('cl-tot').innerHTML='<div><span>Restaurant</span><b>'+revMoney(restNet)+' · '+restCov+' cov</b></div>'
-    +'<div><span>Scala Lounge &amp; Bar</span><b>'+revMoney(lounNet)+' · '+lounCov+' cov</b></div>'
-    +'<div class="rev-edit-tot-total"><span>Total net</span><b>'+revMoney(tot)+' · '+totCov+' cov · avg '+(totCov?revMoney(tot/totCov).replace('AED ',''):'—')+'</b></div>';
+  function line(n,net,cov,each){ return '<div><span>'+n+'</span><b>'+revMoney(net)+', '+cov+' guests'+(each&&cov?(', '+Math.round(net/cov).toLocaleString('en-US')+' each'):'')+'</b></div>'; }
+  clHTML('cl-tot',line('Restaurant',restNet,restCov)+line('Scala',lounNet,lounCov)+line('Total',tot,totCov,true));
   // Miscellaneous counts INTO the split: it is money the guest was charged (flowers,
-  // cake, corkage), so it sits inside net alongside Food/Bev/Tobacco. Before it existed
-  // any such charge left the reconciliation permanently short and the ✓ never appeared.
-  var fb=(clNum('cl-food')||0)+(clNum('cl-bev')||0)+(clNum('cl-tob')||0)+(clNum('cl-misc')||0);
-  if(g('cl-fnb-chk')){
-    if(fb===0) g('cl-fnb-chk').textContent='Optional — leave blank and the model estimates Food 48% / Bev 51% / Tobacco 1%.';
-    else {
-      // Say the gap out loud rather than just withholding the tick — a missing ✓ never
-      // told the manager how far out they were, or which box to look at.
-      var fbGap=fb-tot;
-      g('cl-fnb-chk').innerHTML='Split '+revMoney(fb)+' vs net '+revMoney(tot)+' · '
-        +(Math.abs(fbGap)<1?'<b style="color:#296E48">matches ✓</b>'
-          :'<b style="color:#AB3D2D">off by '+revMoney(Math.abs(fbGap))+'</b>');
-    }
+  // cake, corkage), so it sits inside net alongside Food/Bev/Tobacco.
+  var fb=(clNum('cl-food')||0)+(clNum('cl-bev')||0)+(clNum('cl-tob')||0)+(clNum('cl-misc')||0), gap=fb-tot;
+  clHTML('cl-fnb-chk', fb===0?'Optional. If blank, the app estimates food 48%, beverage 51%, tobacco 1%.'
+    :(Math.abs(gap)<1?'Matches the revenue ✓':'<span class="cl-bad-t">Split is '+revMoney(Math.abs(gap))+(gap>0?' over':' under')+'</span>'));
+  clHTML('cl-tips-tot',revMoney((clNum('cl-cc')||0)+(clNum('cl-cash')||0)));
+  var C=clInit(), ct=C.comps.reduce(function(s,c){return s+(Number(c.amount)||0);},0);
+  clHTML('cl-comps-tot',C.comps.length?('Total '+revMoney(ct)+(tot?(', '+(ct/tot*100).toFixed(1)+'% of revenue'):'')):'');
+  var sr=C.srCovers;
+  function cmp(typed,served){ return !typed?'':(typed===served?' ✓':' <span class="cl-bad-t">(you typed '+typed+')</span>'); }
+  clHTML('cl-sr-covers', sr?('Served in SevenRooms: Restaurant '+sr.restaurant+cmp(restCov,sr.restaurant)+', Scala '+sr.lounge+cmp(lounCov,sr.lounge)+', total '+sr.total+cmp(totCov,sr.total))
+    :(C.srCoversError?'<span class="cl-bad-t">SevenRooms guests could not be read. Check the guests by hand.</span>':''));
+  clStatus();
+}
+// Net typed without guests makes the average spend wrong on the Revenue page.
+function clNoCovers(){
+  return [['rl','Restaurant lunch'],['rd','Restaurant dinner'],['ll','Scala lunch'],['ld','Scala dinner']].filter(function(x){
+    var a=clNum('cl-'+x[0]+'-net'), g=clNum('cl-'+x[0]+'-cov'); return a!=null && a!==0 && !(g>0); }).map(function(x){ return x[1]; });
+}
+// What is still missing, section by section, and the count at the top. A guide: it never blocks a save.
+function clStatus(){
+  var C=clInit(), left=0; function st(id,txt,todo){ clStat(id,txt,todo?'cl-todo':'cl-ok'); if(todo) left++; }
+  var v=function(id){ return clNum(id)||0; };
+  var net=v('cl-rl-net')+v('cl-rd-net')+v('cl-ll-net')+v('cl-ld-net'), cov=v('cl-rl-cov')+v('cl-rd-cov')+v('cl-ll-cov')+v('cl-ld-cov');
+  var fb=v('cl-food')+v('cl-bev')+v('cl-tob')+v('cl-misc');
+  if(!net) st('num','To fill in',true);
+  else if(clNoCovers().length) st('num','Guests missing',true);
+  else if(fb && Math.abs(fb-net)>=1) st('num','Split does not match',true);
+  else st('num',revMoney(net)+', '+cov+' guests');
+  var miss=C.comps.filter(function(c){ return (Number(c.amount)||0) && !String(c.reason||'').trim(); }).length, ct=C.comps.reduce(function(s,c){ return s+(Number(c.amount)||0); },0);
+  if(miss) st('comp',miss+' with no reason',true); else if(C.comps.length) st('comp',C.comps.length+(C.comps.length===1?' comp, ':' comps, ')+revMoney(ct)); else clStat('comp','None');
+  var cards=C.host?C.host.rows:[], hm=cards.filter(function(x){ return !String(x.name||'').trim() || !String(x.promised||'').trim() || !String(x.host||'').trim(); }).length;
+  if(hm) st('host',hm+' not complete',true); else if(cards.length) st('host',cards.length+(cards.length===1?' card':' cards')+' given'); else clStat('host','None');
+  var g=clGuestState();
+  if(g.todo) st('fb',g.todo+' to fill in',true); else clStat('fb',g.label,g.done?'cl-ok':'');
+  var sm=0; CL_SHIFTS.forEach(function(k){
+    var is=(C.issue||{})[k], t=clVal('cl-'+k+'-fb'); if(is==null || (is===true && !clVal('cl-'+k+'-ch'))) sm++;
+    var ctEl=document.getElementById('cl-'+k+'-ct'); if(ctEl) ctEl.textContent=t.length+' of 200';
+  });
+  st('sh',sm?(sm+(sm===1?' answer missing':' answers missing')):'Done',!!sm);
+  var am=clVal('cl-mgr-am'), pm=clVal('cl-mgr-pm');
+  if(!am && !pm) st('mgr','To fill in',true); else if(am && pm) st('mgr','Filled in'); else clStat('mgr',am?'PM is empty':'AM is empty');
+  var ev=clVal('cl-events')||clVal('cl-support'); clStat('ev',ev?'Filled in':'Only if needed',ev?'cl-ok':'');
+  clHTML('cl-left',left?(left+(left===1?' section':' sections')+' left to finish'):'Ready to send');
+  return left;
+}
+// The first section with something missing opens by itself.
+function clOpenFirst(){
+  clStatus();
+  var t=document.querySelector('#cl-win .cl-sec>summary .cl-todo'), d=t&&t.closest('details');
+  Array.prototype.forEach.call(document.querySelectorAll('#cl-win .cl-sec'),function(x){ x.open=(x===d); });
+}
+
+// ── Guest feedback (28 Dec 2026, Francesco: "one read per day", for Stefanos' daily section) ──
+// The server reads Google, SevenRooms and TripAdvisor once, at 23:59 Dubai, into review_nights.
+// The form only shows that row; the manager writes what was done. His words are saved in
+// shifts.guest, matched to a review by platform and id. The review texts are not copied there.
+var CL_PLATS=[['google','Google'],['sevenrooms','SevenRooms'],['tripadvisor','TripAdvisor']];
+function clGuestInit(row){
+  var g=(row&&row.shifts&&row.shifts.guest)||{}; var C=clInit();
+  C.guest={improve:g.improve||'', answers:{}};
+  (Array.isArray(g.actions)?g.actions:[]).forEach(function(a){ C.guest.answers[a.platform+':'+a.id]={platform:a.platform,id:a.id,action:a.action||'',next:a.next||'',who:a.who||''}; });
+}
+// Read again every minute while the form is open and tonight's reviews are not all in.
+async function clReviewsLoad(ds){
+  var C=clInit(), row=null, err=false; clearTimeout(C.revTimer);
+  try{ var res=await sb.from('review_nights').select('service_date,google,sevenrooms,tripadvisor').eq('service_date',ds).limit(1); if(res.error) err=true; else row=(res.data||[])[0]||null; }catch(e){ err=true; }
+  if(clInit().date!==ds) return;
+  var sig=JSON.stringify([ds,row,err]);
+  if(sig!==C.revSig){ C.revSig=sig; C.reviews={row:row,err:err}; clGuestRender(); clStatus(); }
+  var m=document.getElementById('cl-modal');
+  if(m && m.style.display!=='none' && ds===clToday() && !CL_PLATS.every(function(p){ return row&&row[p[0]]&&row[p[0]].ok; }))
+    C.revTimer=setTimeout(function(){ if(clInit().date===ds && m.style.display!=='none') clReviewsLoad(ds); },60000);
+}
+// 'wait' before 23:59, 'now' while the server reads and retries, 'over' after that.
+function clReviewClock(ds){
+  if(ds>clToday()) return 'wait'; if(ds<clToday()) return 'over';
+  var d=new Date(Date.now()+4*3600e3), m=d.getUTCHours()*60+d.getUTCMinutes();
+  return (m>=360 && m<1439)?'wait':((m>=1439 || m<50)?'now':'over');
+}
+function clReviewList(row){
+  var out=[]; CL_PLATS.forEach(function(p){ var x=row&&row[p[0]]; if(x&&x.ok&&Array.isArray(x.reviews)) x.reviews.forEach(function(r){ out.push({platform:p[0],name:p[1],id:String(r.id),rating:r.rating==null?null:Number(r.rating),text:String(r.text||'').trim()}); }); });
+  return out;
+}
+function clIsBad(r){ return r.rating!=null && r.rating<=2; }
+function clIsMid(r){ return r.rating!=null && r.rating>2 && r.rating<4; }
+function clStars(r){ return r.rating==null?'no stars':(r.rating+(r.rating===1?' star':' stars')); }
+function clAnswer(r){ var A=clInit().guest.answers, k=r.platform+':'+r.id; return A[k]||(A[k]={platform:r.platform,id:r.id,action:'',next:'',who:''}); }
+function clGuestState(){
+  var C=clInit(), R=C.reviews, row=R&&R.row;
+  if(!R) return {todo:0,label:'Reading',done:false};
+  if(R.err) return {todo:0,label:'Not read',done:false};
+  var got=CL_PLATS.filter(function(p){ return row&&row[p[0]]&&row[p[0]].ok; });
+  if(!got.length){ var c=clReviewClock(C.date); return {todo:0,label:c==='wait'?'Arrive at 23:59':(c==='now'?'Being read now':'Not read'),done:false}; }
+  var all=clReviewList(row), bad=all.filter(clIsBad), todo=0;
+  bad.forEach(function(r){ var a=clAnswer(r); ['action','next','who'].forEach(function(k){ if(!String(a[k]||'').trim()) todo++; }); });
+  if(bad.length && !String(C.guest.improve||'').trim()) todo++;
+  return {todo:todo, label:all.length?(all.length+' new'):'Nothing new', done:got.length===CL_PLATS.length};
+}
+function clGuestField(k,f,v){ var a=clInit().guest.answers[k]; if(a) a[f]=v; }
+function clGuestWho(sel,k){
+  if(sel.value!=='__other'){ clGuestField(k,'who',sel.value); return; }
+  clGuestField(k,'who',''); clInit().guest.answers[k]._typed=true; clGuestRender(k);
+}
+function clGuestRender(focusKey){
+  var C=clInit(), box=document.getElementById('cl-fb'); if(!box) return;
+  var R=C.reviews, row=R&&R.row, clock=clReviewClock(C.date), h='';
+  if(!R){ box.innerHTML='<p>Reading the reviews…</p>'; return; }
+  var any=CL_PLATS.some(function(p){ return row&&row[p[0]]&&row[p[0]].ok; }), all=clReviewList(row), bad=all.filter(clIsBad), mid=all.filter(clIsMid);
+  if(R.err) h+='<p>The reviews could not be loaded. Close and open the report again.</p>';
+  else if(!any) h+='<p>'+(clock==='wait'?'Reviews arrive at 23:59. Send the report after that, so they are in the email.':(clock==='now'?'The reviews are being read now. They appear here by themselves.':'No reviews were read for this day.'))+'</p>';
+  else {
+    h+='<p>'+(all.length?(all.length+' new '+(all.length===1?'review':'reviews')+' today, read automatically. '):'No new reviews today. ')
+      +(bad.length===0?'Nothing to answer.':(bad.length===1?'Only the bad one needs you.':'Only the '+bad.length+' bad ones need you.'))+'</p>';
+    h+='<ul class="cl-plats">'+CL_PLATS.map(function(p){ var x=row[p[0]];
+      return '<li>'+p[1]+'<span>'+((x&&x.ok)?((x.rating==null?'':('rated '+Number(x.rating).toFixed(1)+', '))+(Number(x.new)||0)+' new'):(clock==='over'?'not read':'not read yet, it tries again by itself'))+'</span></li>'; }).join('')+'</ul>';
   }
-  var tips=(clNum('cl-cc')||0)+(clNum('cl-cash')||0);
-  if(g('cl-tips-tot')) g('cl-tips-tot').textContent=revMoney(tips);
-  var ct=clInit().comps.reduce(function(s,c){return s+(Number(c.amount)||0);},0);
-  if(g('cl-comps-tot')) g('cl-comps-tot').innerHTML= clInit().comps.length?('Comps total <b>'+revMoney(ct)+'</b>'+(tot?' · '+(ct/tot*100).toFixed(1)+'% of net':'')):'';
-  var sr=clInit().srCovers;
-  if(g('cl-sr-covers')){
-    if(sr){
-      var cmp=function(entered,actual){ if(!entered) return ''; if(entered===actual) return ' <b style="color:#296E48">✓</b>'; var df=entered-actual; return ' <span style="color:#AB3D2D">('+(df>=0?'+':'')+df+')</span>'; };
-      g('cl-sr-covers').innerHTML='SevenRooms served &mdash; Restaurant <b>'+sr.restaurant+'</b>'+cmp(restCov,sr.restaurant)
-        +' &middot; Scala <b>'+sr.lounge+'</b>'+cmp(lounCov,sr.lounge)
-        +' &middot; total <b>'+sr.total+'</b>'+cmp(totCov,sr.total);
-    } else if(clInit().srCoversError){
-      g('cl-sr-covers').innerHTML='<span style="color:#AB3D2D">SevenRooms covers couldn’t load &mdash; enter and verify covers manually.</span>';
-    } else g('cl-sr-covers').textContent='';
-  }
+  function quote(r){ return r.text?('<q>'+clEsc(r.text)+'</q>'):'<br>Stars only, no comment.'; }
+  var mgrs=clMgrNames();
+  bad.forEach(function(r){
+    var k=r.platform+':'+r.id, a=clAnswer(r), q=clEsc(JSON.stringify(k)), typed=a._typed||(a.who&&mgrs.indexOf(a.who)<0)||!mgrs.length;
+    h+='<div class="cl-bad"><b>'+r.name+', '+clStars(r)+'</b>'+quote(r)+'</div>'
+      +'<label>What did you do?<textarea rows="2" oninput="clGuestField('+q+',\'action\',this.value)">'+clEsc(a.action)+'</textarea></label>'
+      +'<label>What happens next?<input value="'+clEsc(a.next)+'" oninput="clGuestField('+q+',\'next\',this.value)"></label>'
+      +'<label>Who follows up?'+(typed
+        ?'<input'+(focusKey===k?' id="cl-fb-focus"':'')+' placeholder="Name" value="'+clEsc(a.who)+'" oninput="clGuestField('+q+',\'who\',this.value)">'
+        :'<select onchange="clGuestWho(this,'+q+')"><option value="">Choose a name</option>'+mgrs.map(function(o){ return '<option'+(o===a.who?' selected':'')+'>'+clEsc(o)+'</option>'; }).join('')+'<option value="__other">Someone else…</option></select>')+'</label>';
+  });
+  mid.forEach(function(r){ h+='<div class="cl-bad cl-midr"><b>'+r.name+', '+clStars(r)+'</b>'+quote(r)+'</div>'; });
+  if(any) h+='<label>One thing to improve'+(bad.length?'':' <small style="display:inline">(only if needed)</small>')+'<input value="'+clEsc(C.guest.improve)+'" oninput="clInit().guest.improve=this.value"></label>';
+  box.innerHTML=h;
+  var f=document.getElementById('cl-fb-focus'); if(f) f.focus();
+}
+function clGuestForSave(){
+  var G=clInit().guest; if(!G) return null;
+  var acts=Object.keys(G.answers).map(function(k){ var a=G.answers[k]; return {platform:a.platform,id:a.id,action:String(a.action||'').trim(),next:String(a.next||'').trim(),who:String(a.who||'').trim()}; }).filter(function(a){ return a.action||a.next||a.who; });
+  var imp=String(G.improve||'').trim();
+  return (acts.length||imp)?{actions:acts, improve:imp}:null;
 }
 // ── Tidy pass, 26 Nov 2026 (Francesco: "easy to fill and easy to read once we received it") ──
 // Read off the 25 Nov report: 14 comps as loose rows, the Guest box empty on all 14, reasons
@@ -203,50 +341,55 @@ function clMgrNames(){
   (clInit().mgrAll||[]).forEach(function(nm){ nm=String(nm||'').trim(); if(nm && !seen[nm]){ seen[nm]=1; out.push(nm); } });
   return out;
 }
-function clAddComp(){ clInit().comps.push({table:'',guest:'',amount:'',reason:'',manager:''}); clRenderComps(); }
-function clRemoveComp(i){ clInit().comps.splice(i,1); clRenderComps(); clRecalc(); }
-function clCompField(i,f,v){ clInit().comps[i][f]=v; if(f==='amount') clRecalc(); }
-function clCompReason(i,v){ clInit().comps[i].reason=v; clRenderComps(); }
+function clAddComp(){ var C=clInit(); C.dirty=true; C.comps.push({table:'',guest:'',amount:'',reason:'',manager:''}); clRenderComps(C.comps.length-1); clRecalc(); }
+function clRemoveComp(i){ clInit().comps.splice(i,1); clInit().dirty=true; clRenderComps(); clRecalc(); }
+function clCompField(i,f,v){ clInit().comps[i][f]=v; clCompLine(i); if(f==='amount') clRecalc(); }
+function clCompReason(i,v){ clInit().comps[i].reason=v; clRenderComps(i); }
 function clCompMgr(i,v){
   var c=clInit().comps[i];
-  if(v==='__other'){ c._typed=true; c.manager=''; clRenderComps(); var el=document.getElementById('cl-comp-mgr-'+i); if(el) el.focus(); return; }
+  if(v==='__other'){ c._typed=true; c.manager=''; clRenderComps(i); var el=document.getElementById('cl-comp-mgr-'+i); if(el) el.focus(); return; }
   c.manager=v;
 }
-function clRenderComps(){
+function clCompCells(c){
+  var a=Number(c.amount)||0, r=clReasonGroup(c).replace(/^Other: /,'');
+  return '<span>'+(clEsc(c.table)||'New')+'</span><span>'+(r?clEsc(r):(a?'<span class="cl-bad-t">No reason</span>':''))+'</span><span>'+(a?Math.round(a).toLocaleString('en-US'):'')+'</span>';
+}
+function clCompLine(i){ var el=document.getElementById('cl-comp-l-'+i); if(el) el.innerHTML=clCompCells(clInit().comps[i]); }
+// One line per comp: table, reason, amount. A tap opens it to change it.
+function clRenderComps(open){
   var C=clInit(), box=document.getElementById('cl-comps'); if(!box) return; var h='', mgrs=clMgrNames();
-  if(C.comps.length) h+='<div class="cl-comp-row cl-comp-head"><span>Table</span><span>AED</span><span>Reason</span><span>Approved by</span><span></span></div>';
   C.comps.forEach(function(c,i){
     var r=String(c.reason==null?'':c.reason), inList=CL_REASONS.indexOf(r)>=0;
     var need=(c.table||c.amount) && !r.trim();
-    var ro='<option value="">Choose a reason</option>'
+    var ro='<option value="">Reason</option>'
       +CL_REASONS.map(function(o){ return '<option'+(o===r?' selected':'')+'>'+clEsc(o)+'</option>'; }).join('')
       +((r && !inList)?'<option selected>'+clEsc(r)+'</option>':'');
     var m=String(c.manager==null?'':c.manager), typed=c._typed || (m && mgrs.indexOf(m)<0) || !mgrs.length;
     var mg= typed
-      ? '<input id="cl-comp-mgr-'+i+'" placeholder="Approved by" value="'+clEsc(m)+'" oninput="clCompField('+i+',\'manager\',this.value)">'
+      ? '<input id="cl-comp-mgr-'+i+'" aria-label="Approved by" placeholder="Approved by" value="'+clEsc(m)+'" oninput="clCompField('+i+',\'manager\',this.value)">'
       : '<select aria-label="Approved by" onchange="clCompMgr('+i+',this.value)"><option value="">Approved by</option>'
         +mgrs.map(function(o){ return '<option'+(o===m?' selected':'')+'>'+clEsc(o)+'</option>'; }).join('')
         +'<option value="__other">Someone else…</option></select>';
-    h+='<div class="cl-comp-row">'
-      +'<input placeholder="Table" value="'+clEsc(c.table)+'" oninput="clCompField('+i+',\'table\',this.value)">'
-      +'<input placeholder="AED" type="number" inputmode="decimal" value="'+clEsc(c.amount)+'" oninput="clCompField('+i+',\'amount\',this.value)">'
+    h+='<details class="cl-comp"'+(i===open?' open':'')+'><summary id="cl-comp-l-'+i+'">'+clCompCells(c)+'</summary><div class="cl-ed">'
+      +'<input aria-label="Table" placeholder="Table" value="'+clEsc(c.table)+'" oninput="clCompField('+i+',\'table\',this.value)">'
+      +'<input aria-label="AED" placeholder="AED" type="number" inputmode="decimal" value="'+clEsc(c.amount)+'" oninput="clCompField('+i+',\'amount\',this.value)">'
       +'<select aria-label="Reason"'+(need?' class="cl-need"':'')+' onchange="clCompReason('+i+',this.value)">'+ro+'</select>'
       +mg
-      +'<button class="cl-x" onclick="clRemoveComp('+i+')" title="Remove">&times;</button>'
-      +(r==='Other'?'<input class="cl-comp-note" placeholder="What for" value="'+clEsc(c.note)+'" oninput="clCompField('+i+',\'note\',this.value)">':'')
-      +'</div>';
+      +(r==='Other'?'<input class="cl-w" aria-label="What for" placeholder="What for" value="'+clEsc(c.note)+'" oninput="clCompField('+i+',\'note\',this.value)">':'')
+      +'<button type="button" class="cl-rm cl-w" onclick="clRemoveComp('+i+')">Remove this comp</button>'
+      +'</div></details>';
   });
   box.innerHTML=h;
 }
 
 // ── Shifts: one question, one line. The second box only opens on Yes. ──
 var CL_SHIFTS=['day','night','late'];
-function clSetIssue(k,v){ var C=clInit(); if(!C.issue) C.issue={}; C.issue[k]=(C.issue[k]===v)?null:v; clRenderIssues(); }
+function clSetIssue(k,v){ var C=clInit(); if(!C.issue) C.issue={}; C.issue[k]=(C.issue[k]===v)?null:v; C.dirty=true; clRenderIssues(); clStatus(); }
 function clRenderIssues(){
   var C=clInit(); if(!C.issue) C.issue={};
   CL_SHIFTS.forEach(function(k){
     var v=C.issue[k], box=document.getElementById('cl-'+k+'-issue'), ch=document.getElementById('cl-'+k+'-ch');
-    if(box) box.innerHTML='<span>Any issue on this shift?</span>'
+    if(box) box.innerHTML='<span>Any issue?</span>'
       +'<button type="button" class="cl-yn'+(v===false?' on-no':'')+'" aria-pressed="'+(v===false)+'" onclick="clSetIssue(\''+k+'\',false)">No</button>'
       +'<button type="button" class="cl-yn'+(v===true?' on-yes':'')+'" aria-pressed="'+(v===true)+'" onclick="clSetIssue(\''+k+'\',true)">Yes</button>';
     if(ch) ch.style.display=(v===true)?'':'none';
@@ -300,7 +443,7 @@ async function clHostLoad(ds){
   }
   if(clInit().host===H) clHostRender();
 }
-function clHostAdd(){ var H=clInit().host; if(!H) return; H.rows.push({client:'', name:'', table:'', pax:null, promised:'', host:H.by||'', given:true, manual:true}); clHostRender(); }
+function clHostAdd(){ var H=clInit().host; if(!H) return; clInit().dirty=true; H.rows.push({client:'', name:'', table:'', pax:null, promised:'', host:H.by||'', given:true, manual:true}); clHostRender(); }
 function clHostField(i,f,v){ var H=clInit().host; if(H && H.rows[i]) H.rows[i][f]=v; }
 function clHostPick(id){
   var H=clInit().host; if(!H || !id) return;
@@ -318,7 +461,7 @@ function clHostBy(i,v){
 }
 function clHostByBox(x,i){
   var mgrs=clMgrNames(), v=String(x.host==null?'':x.host), typed=x._byTyped || (v && mgrs.indexOf(v)<0) || !mgrs.length, need=!v.trim();
-  if(typed) return '<input id="cl-host-by-'+i+'" class="cl-host-by'+(need?' cl-need':'')+'" placeholder="Given by" value="'+clEsc(v)+'" oninput="clHostField('+i+',\'host\',this.value);this.classList.remove(\'cl-need\')">';
+  if(typed) return '<input id="cl-host-by-'+i+'" class="cl-host-by'+(need?' cl-need':'')+'" aria-label="Given by" placeholder="Given by" value="'+clEsc(v)+'" oninput="clHostField('+i+',\'host\',this.value);this.classList.remove(\'cl-need\')">';
   return '<select id="cl-host-by-'+i+'" class="cl-host-by'+(need?' cl-need':'')+'" aria-label="Given by" onchange="clHostBy('+i+',this.value)"><option value="">Given by</option>'
     +mgrs.map(function(o){ return '<option'+(o===v?' selected':'')+'>'+clEsc(o)+'</option>'; }).join('')
     +'<option value="__other">Someone else\u2026</option></select>';
@@ -334,43 +477,43 @@ function clHostItem(i,v){
 function clHostItemList(i){ var H=clInit().host; if(!H || !H.rows[i]) return; H.rows[i]._typed=false; H.rows[i].promised=''; clHostRender(); }
 function clHostItemBox(x,i,need){
   var p=String(x.promised==null?'':x.promised), typed=x._typed || (p && CL_HOST_ITEMS.indexOf(p)<0);
-  if(typed) return '<span class="cl-host-item cl-host-typed"><input id="cl-host-item-'+i+'" placeholder="Type the item promised" value="'+clEsc(p)+'"'+(need?' class="cl-need"':'')
-    +' oninput="clHostField('+i+',\'promised\',this.value);this.classList.remove(\'cl-need\')"><button type="button" class="cl-host-back" title="Back to the list" onclick="clHostItemList('+i+')">List</button></span>';
-  return '<select id="cl-host-item-'+i+'" class="cl-host-item'+(need?' cl-need':'')+'" aria-label="Item promised" onchange="clHostItem('+i+',this.value)"><option value="">Choose the item promised</option>'
+  if(typed) return '<span class="cl-pair"><input id="cl-host-item-'+i+'" aria-label="Promised for next visit" placeholder="Promised for next visit" value="'+clEsc(p)+'"'+(need?' class="cl-need"':'')
+    +' oninput="clHostField('+i+',\'promised\',this.value);this.classList.remove(\'cl-need\')"><button type="button" onclick="clHostItemList('+i+')">List</button></span>';
+  return '<select id="cl-host-item-'+i+'"'+(need?' class="cl-need"':'')+' aria-label="Promised for next visit" onchange="clHostItem('+i+',this.value)"><option value="">Promised for next visit</option>'
     +CL_HOST_ITEMS.map(function(o){ return '<option'+(o===p?' selected':'')+'>'+clEsc(o)+'</option>'; }).join('')
-    +'<option value="__other">Something else — type it…</option></select>';
+    +'<option value="__other">Something else…</option></select>';
 }
-function clHostRemove(i){ var H=clInit().host; if(!H) return; H.rows.splice(i,1); clHostRender(); }
+function clHostRemove(i){ var H=clInit().host; if(!H) return; H.rows.splice(i,1); clInit().dirty=true; clHostRender(); }
 function clHostRender(){
   var C=clInit(), H=C.host, box=document.getElementById('cl-host'), note=document.getElementById('cl-host-note'); if(!box || !H) return;
   var given=H.rows.filter(function(x){ return x.given; }).length;
   var byHand=H.rows.filter(function(x){ return x.given && !x.client; }).length;
   if(note){
-    var t='';
+    var t='', cards=given+(given===1?' card':' cards')+' given';
     if(H.status==='loading') t='Reading tonight’s first-time guests from SevenRooms…';
-    else if(H.status==='err') t='<span style="color:#8E2C1F">SevenRooms could not be read — add the guests who got a card by hand.</span>';
-    else if(H.status==='ok') t='First-time tables tonight: <b>'+(H.firstN+byHand)+'</b> · cards given: <b>'+given+'</b>'+clHostShare(given,H.firstN,byHand)+(H.unknown?(' · '+H.unknown+' guest'+(H.unknown>1?'s':'')+' could not be checked'):'');
+    else if(H.status==='err') t='<span class="cl-bad-t">SevenRooms could not be read. Add the guests who got a card by hand.</span>';
+    else if(H.status==='ok') t=(H.firstN+byHand)+' first-time tables, '+cards+clHostShare(given,H.firstN,byHand)+(H.unknown?('. '+H.unknown+' guest'+(H.unknown>1?'s':'')+' could not be checked.'):'');
     note.innerHTML=t;
   }
   var h='';
-  if(H.rows.length) h+='<div class="cl-host-row cl-host-head"><span>Guest</span><span>Table</span><span>Promised for next visit</span><span>Given by</span><span></span></div>';
   H.rows.forEach(function(x,i){
     var need=x.given && !String(x.promised||'').trim();
-    h+='<div class="cl-host-row'+(x.given?' is-on':'')+'">'
-      +(x.manual
-        ? '<input placeholder="Guest name" value="'+clEsc(x.name)+'" oninput="clHostField('+i+',\'name\',this.value)">'
-          +'<input placeholder="Table" value="'+clEsc(x.table)+'" oninput="clHostField('+i+',\'table\',this.value)">'
-        : '<span class="cl-host-name">'+clEsc(x.name||'Guest')+(x.pax?(' · '+x.pax):'')+'</span><span>'+clEsc(x.table||'—')+'</span>')
+    h+='<div class="cl-card">'
+      +(x.manual?'':'<b>'+clEsc(x.name||'Guest')+'</b>'+(x.pax?(', '+clEsc(x.pax)+' guests'):'')+(x.table?(', table '+clEsc(x.table)):''))
+      +'<div class="cl-ed">'
+      +(x.manual?'<input aria-label="Guest name" placeholder="Guest name" value="'+clEsc(x.name)+'" oninput="clHostField('+i+',\'name\',this.value)">'
+        +'<input aria-label="Table" placeholder="Table" value="'+clEsc(x.table)+'" oninput="clHostField('+i+',\'table\',this.value)">':'')
       +clHostItemBox(x,i,need)
       +clHostByBox(x,i)
-      +'<button type="button" class="cl-x" title="Remove this card" onclick="clHostRemove('+i+')">&times;</button>'
-      +'</div>';
+      +'<button type="button" class="cl-rm cl-w" onclick="clHostRemove('+i+')">Remove this card</button>'
+      +'</div></div>';
   });
   var taken={}; H.rows.forEach(function(x){ if(x.client) taken[x.client]=1; });
   var left=(H.first||[]).filter(function(f){ return !taken[f.client]; });
-  if(left.length) h+='<select class="cl-inp cl-host-pick" aria-label="Add a first-time guest" onchange="clHostPick(this.value)"><option value="">Who got a card? Pick a first-time guest…</option>'
-    +left.map(function(f){ return '<option value="'+clEsc(f.client)+'">'+clEsc(f.name||'Guest')+(f.table?(' · table '+clEsc(f.table)):'')+(f.pax?(' · '+f.pax+' guests'):'')+'</option>'; }).join('')+'</select>';
+  if(left.length) h+='<select class="cl-host-pick" aria-label="Add a first-time guest" onchange="clHostPick(this.value)"><option value="">Who got a card? Pick a first-time guest</option>'
+    +left.map(function(f){ return '<option value="'+clEsc(f.client)+'">'+clEsc(f.name||'Guest')+(f.table?(', table '+clEsc(f.table)):'')+(f.pax?(', '+f.pax+' guests'):'')+'</option>'; }).join('')+'</select>';
   box.innerHTML=h;
+  clStatus();
 }
 // What is saved with the report: only the cards given, plus how many first-time tables
 // SevenRooms showed (null when it could not be read — unknown is never written as 0).
@@ -382,127 +525,138 @@ function clHostForSave(){
   if(!cards.length && H.firstN==null) return null;
   return {first_tables:H.firstN, cards:cards};
 }
-function clAddComment(type){ (type==='good'?clInit().good:clInit().bad).push(''); clRenderComments(); }
-function clRemoveComment(type,i){ (type==='good'?clInit().good:clInit().bad).splice(i,1); clRenderComments(); }
-function clCommentField(type,i,v){ (type==='good'?clInit().good:clInit().bad)[i]=v; }
-function clRenderComments(){
-  var C=clInit();
-  ['good','bad'].forEach(function(type){
-    var box=document.getElementById('cl-'+type); if(!box) return;
-    var arr=type==='good'?C.good:C.bad, h='';
-    arr.forEach(function(t,i){ h+='<div class="cl-bullet"><input placeholder="'+(type==='good'?'What went well…':'What didn’t…')+'" value="'+clEsc(t)+'" oninput="clCommentField(\''+type+'\','+i+',this.value)"><button class="cl-x" onclick="clRemoveComment(\''+type+'\','+i+')">&times;</button></div>'; });
-    box.innerHTML=h;
-  });
-}
 // Build the branded HTML email from a saved closing-report row.
-// Reordered 26 Nov 2026 so it reads top-down: the four numbers, then anything that does not
-// add up, then the detail. A section with nothing in it is left out rather than shown empty.
+// 28 Dec 2026: new layout (approved mock-up) with the Guest feedback section. Every block is a
+// table row, because Outlook ignores padding on a div. A section with nothing in it is left out.
+var CL_LOGO='https://robertos-leadership.github.io/robertos-foh/robertos-logo-email-light.png';
+function clClip(s,max){ s=String(s==null?'':s).replace(/\s+/g,' ').trim(); if(s.length<=max) return s; var c=s.slice(0,max), i=c.lastIndexOf(' '); return (i>max*0.6?c.slice(0,i):c)+'…'; }
 function clEmailHTML(c, ds){
-  function n(x){ return x==null?0:Number(x); }
-  function m(x){ return 'AED '+Math.round(n(x)).toLocaleString(); }
-  function num(x){ return Math.round(n(x)).toLocaleString(); }
-  function e(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
-  var rln=n(c.rest_lunch_net),rlc=n(c.rest_lunch_covers),rdn=n(c.rest_dinner_net),rdc=n(c.rest_dinner_covers);
-  var lln=n(c.lounge_lunch_net),llc=n(c.lounge_lunch_covers),ldn=n(c.lounge_dinner_net),ldc=n(c.lounge_dinner_covers);
-  var restNet=rln+rdn,restCov=rlc+rdc,lounNet=lln+ldn,lounCov=llc+ldc,net=restNet+lounNet,totCov=restCov+lounCov;
-  function avg(x,cov){ return cov?('AED '+Math.round(x/cov).toLocaleString()):'—'; }
-  var sr=clInit().srCovers;
-  var tips=n(c.cc_tips)+n(c.cash_tips), comps=c.comps||[], compsTot=comps.reduce(function(s,x){return s+n(x.amount);},0);
-  var dateLabel=new Date(ds+'T12:00:00').toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
-  var sh=c.shifts||{}, good=c.comments_good||[], bad=c.comments_bad||[], host=sh.host||null;
-  var SANS='font-family:Arial,sans-serif;', SERIF='font-family:Georgia,serif;';
-  var H2='style="'+SERIF+'font-size:15px;color:#400207;border-bottom:2px solid #C9A84C;padding-bottom:5px;margin-bottom:10px;"';
-  var TD='style="text-align:right;padding:8px 9px;"', TH='style="text-align:right;padding:7px 9px;font-size:11px;text-transform:uppercase;"';
+  var W='#450207', MUT='#6B4A33', RED='#A3271B', SA='font-family:Arial,sans-serif;', SE='font-family:Georgia,serif;';
+  function n(x){ return x==null?0:(Number(x)||0); }
+  function num(x){ return Math.round(n(x)).toLocaleString('en-US'); }
+  function m(x){ return 'AED '+num(x); }
+  function e(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  function para(s){ return e(s).replace(/\r?\n/g,'<br>'); }
+  function red(t){ return '<span style="color:'+RED+';font-weight:bold;">'+t+'</span>'; }
+  function pill(t,bg){ return '<span style="display:inline-block;background:'+bg+';color:#ffffff;border-radius:10px;padding:1px 10px;font-size:12px;font-weight:bold;">'+t+'</span>'; }
+  function sm(t){ return '<div style="font-size:12px;line-height:1.5;color:'+MUT+';margin-top:3px;">'+t+'</div>'; }
+  function ln(k,v){ return '<div style="margin-top:8px;"><b style="color:'+W+';">'+k+'</b> '+v+'</div>'; }
+  function sec(t,body){ return '<tr><td style="padding:26px 24px 0;'+SA+'font-size:14px;line-height:1.5;color:#3A332C;"><div style="'+SE+'font-size:20px;color:'+W+';border-bottom:2px solid #C9A84C;padding-bottom:6px;margin-bottom:12px;">'+t+'</div>'+body+'</td></tr>'; }
+  function box(body,top){ return '<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:separate;margin-top:12px;"><tr><td style="background:#ffffff;border:1px solid #D8C4AC;'+(top?'border-top:3px solid #FA4700;':'border-radius:6px;')+'padding:14px 16px;'+SA+'font-size:14px;line-height:1.5;color:#3A332C;">'+body+'</td></tr></table>'; }
+  // rows of cells; first column left, the rest right (left:true = all left)
+  function table(heads,rows,o){ o=o||{}; var k=heads.length;
+    function pd(i){ return 'padding:9px '+(i===k-1?10:4)+'px 9px '+(i===0?10:4)+'px;text-align:'+((i===0||o.left)?'left':'right')+';vertical-align:top;'; }
+    return '<table cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;'+SA+'font-size:14px;line-height:1.5;color:#3A332C;"><tr style="background:'+W+';color:#FBF7F1;">'
+      +heads.map(function(x,i){ return '<td style="'+pd(i)+'font-size:12px;vertical-align:middle;">'+x+'</td>'; }).join('')+'</tr>'
+      +rows.map(function(r,j){ var tot=o.last&&j===rows.length-1; return '<tr style="'+(tot?('background:#E8D9C7;font-weight:bold;color:'+W+';'):'background:#ffffff;')+'">'+r.map(function(x,i){ return '<td style="border-top:1px solid #E3D5C2;'+pd(i)+'">'+x+'</td>'; }).join('')+'</tr>'; }).join('')+'</table>'; }
 
-  // ── To check: only what does not add up. Nothing to check, no box. ──
-  var chk=[];
+  var C=clInit(), sh=c.shifts||{}, comps=c.comps||[], host=sh.host||null, guest=sh.guest||{}, sr=C.srCovers;
+  var rl=n(c.rest_lunch_net),rd=n(c.rest_dinner_net),ll=n(c.lounge_lunch_net),ld=n(c.lounge_dinner_net);
+  var rc=n(c.rest_lunch_covers)+n(c.rest_dinner_covers), lc=n(c.lounge_lunch_covers)+n(c.lounge_dinner_covers);
+  var net=rl+rd+ll+ld, cov=rc+lc, ct=comps.reduce(function(s,x){ return s+n(x.amount); },0);
+  function per(a,b){ return b?num(a/b):'–'; } function z(x){ return x?num(x):'–'; }
+  var rev=(C.reviews&&!C.reviews.err)?C.reviews.row:null, plats=rev?CL_PLATS.filter(function(p){ return rev[p[0]]; }):[];
+  var list=clReviewList(rev), bad=list.filter(clIsBad), mid=list.filter(clIsMid), ans={};
+  (Array.isArray(guest.actions)?guest.actions:[]).forEach(function(a){ ans[a.platform+':'+a.id]=a; });
+
+  // ── Needs attention: only what is open or does not add up. Nothing, no box. ──
+  var att=[]; function need(k,t){ att.push('<div style="margin-top:6px;"><b>'+k+'</b> '+t+'</div>'); }
+  function said(r,max){ return r.text?('“'+e(clipQ(r.text,max))+'”'):'stars only, no comment'; }
+  function clipQ(t,max){ return clClip(t,max).replace(/^["“”]+|["“”]+$/g,''); }
+  bad.forEach(function(r){ var a=ans[r.platform+':'+r.id]; if(!a||!a.action) need(r.name+', '+clStars(r)+':', said(r,140)+'. No action written yet.'); });
+  [['day','Day'],['night','Night'],['late','Late']].forEach(function(s){ var o=sh[s[0]]||{}; if(o.issue!==false && String(o.challenges||'').trim()) need(s[1]+' shift:', e(clClip(o.challenges,140))); });
   function off(a,b){ var d=Math.abs(a-b); return d>=5 && d>0.1*Math.max(a,b); }
   if(sr){
-    var ar=[];
-    if(off(restCov,n(sr.restaurant))) ar.push('Restaurant '+restCov+' typed, '+n(sr.restaurant)+' served');
-    if(off(lounCov,n(sr.lounge))) ar.push('Scala '+lounCov+' typed, '+n(sr.lounge)+' served');
-    if(ar.length) chk.push('Guests by area do not match SevenRooms: '+ar.join(' &middot; '));
-    else if(off(totCov,n(sr.total))) chk.push('Guests do not match SevenRooms: '+totCov+' typed, '+n(sr.total)+' served');
+    var r1=off(rc,n(sr.restaurant)), l1=off(lc,n(sr.lounge));
+    if(r1) need('Restaurant guests:', num(rc)+' typed, '+num(sr.restaurant)+' in SevenRooms.');
+    if(l1) need('Scala guests:', num(lc)+' typed, '+num(sr.lounge)+' in SevenRooms.');
+    if(!r1&&!l1&&off(cov,n(sr.total))) need('Guests:', num(cov)+' typed, '+num(sr.total)+' in SevenRooms.');
   }
   var noReason=comps.filter(function(x){ return n(x.amount) && !String(x.reason==null?'':x.reason).trim(); });
-  if(noReason.length) chk.push(noReason.length+' comp'+(noReason.length>1?'s have':' has')+' no reason: '+noReason.map(function(x){ return e(x.table||'no table')+' '+m(x.amount); }).join(' &middot; '));
+  if(noReason.length) need('Comps with no reason:', noReason.map(function(x){ return e(x.table||'no table')+', '+m(x.amount); }).join('; ')+'.');
   var split=n(c.food_net)+n(c.bev_net)+n(c.tobacco_net)+n(c.other_net);
-  if(split>0 && Math.abs(split-net)>=1) chk.push('Sales split is '+m(Math.abs(split-net))+' '+(split>net?'over':'under')+' net revenue');
+  if(split>0 && Math.abs(split-net)>=1) need('Sales split:', m(Math.abs(split-net))+' '+(split>net?'over':'under')+' net revenue.');
   var cards=(host&&Array.isArray(host.cards))?host.cards:[];
-  var noItem=cards.filter(function(x){ return !String(x.promised||'').trim(); });
-  var noBy=cards.filter(function(x){ return !String(x.host||'').trim(); });
-  if(noBy.length) chk.push(noBy.length+' Host card'+(noBy.length>1?'s':'')+' with no name of who gave it: '+noBy.map(function(x){ return e(x.name); }).join(', '));
-  if(noItem.length) chk.push(noItem.length+' Host card'+(noItem.length>1?'s':'')+' with no item promised: '+noItem.map(function(x){ return e(x.name); }).join(', '));
-  var chkBox=chk.length?('<div style="background:#FBF0D9;border:1px solid #E3C77A;border-radius:6px;padding:10px 14px;margin:14px 0 0;'+SANS+'font-size:13px;color:#5A3D05;line-height:1.6;"><strong>To check</strong><br>'+chk.join('<br>')+'</div>'):'';
+  function names(a){ return a.map(function(x){ return e(x.name); }).join(', ')+'.'; }
+  var noBy=cards.filter(function(x){ return !String(x.host||'').trim(); }), noItem=cards.filter(function(x){ return !String(x.promised||'').trim(); });
+  if(noBy.length) need('Host cards with no name of who gave them:', names(noBy));
+  if(noItem.length) need('Host cards with no item promised:', names(noItem));
 
-  // ── The four numbers ──
-  function cell(lbl,val){ return '<td style="width:25%;padding:0 4px;vertical-align:top;"><div style="background:#F3EADA;border-radius:6px;padding:10px 8px;text-align:center;"><div style="'+SANS+'font-size:11px;color:#5b4a36;">'+lbl+'</div><div style="'+SERIF+'font-size:19px;color:#400207;font-weight:bold;margin-top:4px;white-space:nowrap;">'+val+'</div></div></td>'; }
-  var head4='<table style="width:100%;border-collapse:collapse;margin:0 -4px;"><tr>'
-    +cell('Net revenue',m(net))+cell('Guests',num(totCov))+cell('Per guest',avg(net,totCov))+cell('Comps',net?((compsTot/net*100).toFixed(1)+'%'):'—')+'</tr></table>';
+  // ── The four numbers: four across, two by two on a phone ──
+  function big(l,v){ return '<!--[if mso]><td width="148" valign="top"><![endif]--><div style="display:inline-block;width:25%;min-width:140px;vertical-align:top;"><table role="presentation" cellpadding="0" cellspacing="4" style="width:100%;"><tr><td style="background:#E8D9C7;border-radius:6px;text-align:center;padding:12px 4px;"><div style="'+SA+'font-size:12px;color:'+MUT+';">'+l+'</div><div style="'+SE+'font-size:19px;line-height:1.4;color:'+W+';font-weight:bold;white-space:nowrap;">'+v+'</div></td></tr></table></div><!--[if mso]></td><![endif]-->'; }
 
-  function row(name,lun,din,cov,av){ return '<tr style="border-bottom:1px solid #E3D8C6;"><td style="padding:8px 9px;font-weight:bold;">'+name+'</td><td '+TD+'>'+lun+'</td><td '+TD+'>'+din+'</td><td '+TD+'>'+cov+'</td><td '+TD+'>'+av+'</td></tr>'; }
+  // ── Revenue ──
+  function hrs(t,h){ return t+'<br><span style="font-size:11px;white-space:nowrap;">'+h+'</span>'; }
+  var revB=table(['AED',hrs('Lunch','12:00–17:00'),hrs('Dinner','17:01–close'),'Guests','Per guest'],[
+    ['Restaurant',z(rl),z(rd),num(rc),per(rl+rd,rc)],['Scala',z(ll),z(ld),num(lc),per(ll+ld,lc)],['Total',z(rl+ll),z(rd+ld),num(cov),per(net,cov)]],{last:true});
+  function nb(k,v){ return '<span style="white-space:nowrap;">'+k+' <b style="color:'+W+';">'+num(v)+'</b></span>'; }
+  if(split>0) revB+='<div style="margin-top:10px;">'+[['Food',c.food_net],['Beverage',c.bev_net],['Tobacco',c.tobacco_net]].concat(n(c.other_net)?[['Miscellaneous',c.other_net]]:[]).map(function(x){ return nb(x[0],x[1]); }).join(' &nbsp; ')+'</div>';
+  revB+='<div style="margin-top:4px;">'+nb('Tips',n(c.cc_tips)+n(c.cash_tips))+' (card '+num(c.cc_tips)+', cash '+num(c.cash_tips)+')</div>';
+  if(sr) revB+='<div style="margin-top:4px;font-size:13px;color:'+MUT+';">Guests served in SevenRooms: Restaurant '+num(sr.restaurant)+', Scala '+num(sr.lounge)+', total '+num(sr.total)+'</div>';
+
+  // ── Guest feedback ──
+  var fb='';
+  if(plats.length){
+    var nr='<span style="color:'+MUT+';">not read</span>', noStars=0;
+    fb=table(['Platform','Rating','New','4–5 star','1–2 star'],CL_PLATS.map(function(p){ var x=rev[p[0]]; if(!x||!x.ok) return [p[1],nr,'–','–','–'];
+      noStars+=Math.max(0,n(x.new)-n(x.high)-n(x.mid)-n(x.low));
+      return [p[1],x.rating==null?'–':Number(x.rating).toFixed(1),num(x.new),num(x.high),n(x.low)?red(num(x.low)):'0']; }));
+    var foot=[]; if(mid.length) foot.push(mid.length+' with 3 stars, below.'); if(noStars) foot.push(noStars+' with no stars given.');
+    if(rev.sevenrooms&&rev.sevenrooms.ok&&rev.sevenrooms.rating!=null) foot.push('SevenRooms rating: average of the last '+(rev.sevenrooms.window_days||30)+' days.');
+    if(foot.length) fb+='<div style="font-size:12px;color:'+MUT+';margin-top:6px;">'+foot.join(' ')+'</div>';
+    var quote=function(r){ return '<div style="'+SE+'font-size:17px;line-height:1.4;font-style:italic;color:'+W+';margin-top:8px;">'+(r.text?('“'+e(clipQ(r.text,400))+'”'):'Stars only, no comment')+'</div>'; };
+    bad.forEach(function(r){ var a=ans[r.platform+':'+r.id]||{}, nx=[a.next?e(a.next):'',a.who?e(a.who):''].filter(Boolean).join(', ');
+      fb+=box(pill(r.name+', '+clStars(r),RED)+quote(r)+ln('Action taken:',a.action?para(a.action):red('not written'))+ln('Follow-up and who:',nx||red('not written'))); });
+    mid.forEach(function(r){ fb+=box(pill(r.name+', '+clStars(r),'#8A6A1F')+quote(r)); });
+    var seen={}, liked=list.filter(function(r){ if(!(r.rating>=4) || !r.text) return false; var k=r.text.toLowerCase().replace(/[^a-z0-9؀-ۿ]/g,'').slice(0,80); if(k&&seen[k]) return false; seen[k]=1; return true; });
+    if(liked.length) fb+=ln('Guests liked:','')+liked.slice(0,4).map(function(r){ return '<div style="margin-top:4px;">“'+e(clipQ(r.text,150))+'” <span style="color:'+MUT+';font-size:12px;white-space:nowrap;">'+r.name+', '+clStars(r)+'</span></div>'; }).join('')+(liked.length>4?sm('And '+(liked.length-4)+' more.'):'');
+    if(guest.improve) fb+=ln('To improve:',para(guest.improve)); else if(bad.length) fb+=ln('To improve:',red('not written'));
+  } else if(ds===clToday()) fb='<div>The reviews were not in yet when this report was sent. They are read at 23:59.</div>';
+  // Reports from before 26 Nov 2026 carried typed comments: still shown if one is sent again.
+  var good=c.comments_good||[], notGood=c.comments_bad||[];
+  if(good.length) fb+=ln('What went well:',good.map(e).join('<br>'));
+  if(notGood.length) fb+=ln('What didn’t:',notGood.map(e).join('<br>'));
+
+  // ── Shifts: a mark, then the line. An old report with no answer shows no mark. ──
+  var shB='';
+  [['day','Day','12 to 7'],['night','Night','7 to 11'],['late','Late','11 to close']].forEach(function(s){
+    var o=sh[s[0]]||{}, t=String(o.feedback||'').trim(), ch=String(o.challenges||'').trim(), is=(o.issue===true||o.issue===false)?o.issue:(ch?true:null);
+    if(!t && !ch && is==null) return;
+    shB+='<div style="padding:'+(shB?12:0)+'px 0 12px;'+(shB?'border-top:1px solid #E3D5C2;':'')+'"><div style="margin-bottom:3px;"><b style="'+SE+'font-size:16px;color:'+W+';">'+s[1]+'</b> <span style="font-size:13px;color:'+MUT+';">'+s[2]+'</span> &nbsp;'+(is===true?pill('Issue',RED):(is===false?pill('No issues','#1F5A3A'):''))+'</div>'+para(t)+(ch&&is!==false?('<div style="margin-top:5px;color:'+RED+';">'+para(ch)+'</div>'):'')+'</div>';
+  });
 
   // ── Comps, added up by reason. The tables stay visible under each line. ──
   var groups={}, order=[];
-  comps.forEach(function(x){
-    var k=clReasonGroup(x); if(!groups[k]){ groups[k]={n:0,amt:0,mgr:[],tables:[]}; order.push(k); }
-    var g=groups[k]; g.n++; g.amt+=n(x.amount);
-    var mg=String(x.manager==null?'':x.manager).trim(); if(mg && g.mgr.indexOf(mg)<0) g.mgr.push(mg);
-    if(x.table) g.tables.push(String(x.table)+(n(x.amount)?(' '+num(x.amount)):''));
-  });
+  comps.forEach(function(x){ var k=clReasonGroup(x); if(!groups[k]){ groups[k]={n:0,amt:0,mgr:[],t:[]}; order.push(k); }
+    var g=groups[k]; g.n++; g.amt+=n(x.amount); var mg=String(x.manager==null?'':x.manager).trim(); if(mg&&g.mgr.indexOf(mg)<0) g.mgr.push(mg);
+    g.t.push('<span style="white-space:nowrap;">'+e(x.table||'No table')+': '+num(x.amount)+'</span>'); });
   order.sort(function(a,b){ return groups[b].amt-groups[a].amt; });
-  var compRows=order.map(function(k){ var g=groups[k];
-    return '<tr style="border-top:1px solid #E3D8C6;"><td style="padding:7px 6px;'+(k?'':'color:#8E2C1F;font-weight:bold;')+'">'+(k?e(k):'No reason given')
-      +'<div style="font-size:11px;color:#6b5a45;font-weight:normal;margin-top:2px;">'+e(g.tables.join(' · '))+'</div></td>'
-      +'<td style="padding:7px 6px;text-align:right;vertical-align:top;">'+g.n+'</td><td style="padding:7px 6px;text-align:right;vertical-align:top;white-space:nowrap;">'+m(g.amt)+'</td>'
-      +'<td style="padding:7px 6px;vertical-align:top;">'+(e(g.mgr.join(', '))||'—')+'</td></tr>'; }).join('');
-  var compsBlock=comps.length?('<div style="padding:10px 30px;"><div '+H2+'>Comps &middot; '+m(compsTot)+' &middot; '+comps.length+' table'+(comps.length>1?'s':'')+'</div>'
-    +'<table style="width:100%;border-collapse:collapse;'+SANS+'font-size:13px;color:#3d2f20;"><tr style="color:#5b4a36;font-size:11px;"><td style="padding:3px 6px;">Reason</td><td style="padding:3px 6px;text-align:right;">Tables</td><td style="padding:3px 6px;text-align:right;">Amount</td><td style="padding:3px 6px;">Approved by</td></tr>'+compRows+'</table></div>'):'';
+  var compB=table(['Reason','Comps','<span style="display:inline-block;width:52px;">AED</span>'],order.map(function(k){ var g=groups[k];
+    return [(k?('<b>'+e(k.replace(/^Other: /,''))+'</b>'):red('No reason given'))+sm(g.t.join(' &nbsp; '))+sm(g.mgr.length?('Approved by '+e(g.mgr.join(', '))):'Approved by: not written'),g.n,num(g.amt)]; }).concat([['Total',comps.length,num(ct)]]),{last:true});
 
   // ── Host programme ──
-  var hostBlock='';
+  var hoB='';
   if(host && (cards.length || typeof host.first_tables==='number')){
-    var byHand=cards.filter(function(x){ return !x.client; }).length, hasFirst=(typeof host.first_tables==='number');
-    var firstAll=hasFirst?(host.first_tables+byHand):null, pct=hasFirst?clHostPct(cards.length,host.first_tables,byHand):null;
-    hostBlock='<div style="padding:10px 30px;"><div '+H2+'>Host programme &middot; '+cards.length+' card'+(cards.length===1?'':'s')+' given'+(pct!=null?(' &middot; '+pct+'% of first-time tables'):'')+'</div>'
-      +'<div style="'+SANS+'font-size:13px;color:#3d2f20;line-height:1.6;">'
-      +(hasFirst?('First-time tables tonight: <strong>'+firstAll+'</strong> &middot; cards given: <strong>'+cards.length+'</strong>'+(pct!=null?(' &middot; <strong>'+pct+'%</strong>'):'')):'First-time tables tonight: not read from SevenRooms')+'</div>'
-      +(cards.length?('<table style="width:100%;border-collapse:collapse;'+SANS+'font-size:13px;color:#3d2f20;margin-top:6px;"><tr style="color:#5b4a36;font-size:11px;"><td style="padding:3px 6px;">Guest</td><td style="padding:3px 6px;">Table</td><td style="padding:3px 6px;">Promised for next visit</td><td style="padding:3px 6px;">Given by</td></tr>'
-        +cards.map(function(x){ return '<tr style="border-top:1px solid #E3D8C6;"><td style="padding:6px;">'+e(x.name)+(x.pax?(' &middot; '+e(x.pax)):'')+'</td><td style="padding:6px;">'+(e(x.table)||'—')+'</td><td style="padding:6px;">'+(e(x.promised)||'<span style="color:#8E2C1F;">not written</span>')+'</td><td style="padding:6px;">'+(e(x.host)||'<span style="color:#8E2C1F;">not written</span>')+'</td></tr>'; }).join('')+'</table>'):'')
-      +'</div>';
+    var byHand=cards.filter(function(x){ return !x.client; }).length, has=typeof host.first_tables==='number', pct=has?clHostPct(cards.length,host.first_tables,byHand):null;
+    hoB='<div style="margin-bottom:10px;"><b style="color:'+W+';">'+cards.length+'</b> card'+(cards.length===1?'':'s')+' given, '+(has?('<b style="color:'+W+';">'+(host.first_tables+byHand)+'</b> first-time tables'+(pct!=null?(' ('+pct+'%)'):'')):'first-time tables not read from SevenRooms')+'</div>';
+    if(cards.length) hoB+=table(['Guest','Table','Promised','Given by'],cards.map(function(x){ return [e(x.name)+(x.pax?(', '+e(x.pax)):''),e(x.table)||'–',e(x.promised)||red('not written'),e(x.host)||red('not written')]; }),{left:true});
   }
 
-  // ── Shifts: a mark, then the line. An old report with no answer shows no mark. ──
-  function pill(txt,bg){ return '<span style="display:inline-block;background:'+bg+';color:#FFFFFF;border-radius:10px;padding:1px 9px;font-size:11px;font-weight:bold;">'+txt+'</span> '; }
-  function shiftLine(label,o){ o=o||{};
-    var fb=String(o.feedback||'').trim(), ch=String(o.challenges||'').trim();
-    var issue=(o.issue===true || o.issue===false) ? o.issue : (ch?true:null);
-    if(!fb && !ch && issue==null) return '';
-    return '<div style="margin-bottom:8px;">'+(issue===true?pill('Issue','#8E2C1F'):(issue===false?pill('No issues','#1F5A3A'):''))
-      +'<strong style="color:#400207;">'+label+'</strong>'+(fb?(' &middot; '+e(fb)):'')
-      +(ch?('<div style="margin-top:3px;color:#8E2C1F;"><strong>Issue:</strong> '+e(ch)+'</div>'):'')+'</div>'; }
-  var shiftsHtml=shiftLine('Day (12&ndash;7)',sh.day)+shiftLine('Night (7&ndash;11)',sh.night)+shiftLine('Late (11&ndash;close)',sh.late);
-  function bullets(arr){ return arr.map(function(t){return '&bull; '+e(t);}).join('<br>'); }
-
-  return '<!doctype html><html><body style="margin:0;padding:0;background:#EFE7DA;font-family:Georgia,serif;color:#2C1810;"><div style="max-width:640px;margin:0 auto;background:#FBF7F0;">'
-    +'<div style="background:#400207;padding:24px 30px;"><div style="font-size:10px;letter-spacing:.28em;text-transform:uppercase;color:#C9A84C;font-weight:bold;">Roberto\'s DIFC &middot; Operations</div><div style="font-family:Georgia,serif;font-size:25px;color:#FBF7F0;margin-top:8px;">Daily Closing Report</div><div style="font-size:13px;color:#E8D9C7;margin-top:6px;">'+dateLabel+'</div></div>'
-    +'<div style="padding:18px 30px 6px;">'+head4+chkBox+'</div>'
-    +'<div style="padding:14px 30px 6px;"><div '+H2+'>Revenue</div>'
-    +'<table style="width:100%;border-collapse:collapse;font-family:Arial,sans-serif;font-size:13px;"><tr style="background:#400207;color:#FBF7F0;"><th style="text-align:left;padding:7px 9px;font-size:11px;text-transform:uppercase;">Area</th><th '+TH+'>Lunch<br><span style="font-weight:400;font-size:10px;">12:00–17:00</span></th><th '+TH+'>Dinner<br><span style="font-weight:400;font-size:10px;">17:01–close</span></th><th '+TH+'>Guests</th><th '+TH+'>Per guest</th></tr>'
-    +row('Restaurant', rln?m(rln):'—', rdn?m(rdn):'—', restCov, avg(restNet,restCov))
-    +row('Scala Lounge &amp; Bar', lln?m(lln):'—', ldn?m(ldn):'—', lounCov, avg(lounNet,lounCov))
-    +'<tr style="background:#F3EADA;font-weight:bold;color:#400207;"><td style="padding:9px;">Total</td><td style="padding:9px;text-align:right;">'+((rln+lln)?m(rln+lln):'—')+'</td><td style="padding:9px;text-align:right;">'+m(rdn+ldn)+'</td><td style="padding:9px;text-align:right;">'+totCov+'</td><td style="padding:9px;text-align:right;">'+avg(net,totCov)+'</td></tr></table>'
-    +'<div style="'+SANS+'font-size:13px;color:#3d2f20;margin-top:10px;line-height:1.7;">Food <strong>'+m(c.food_net)+'</strong> &middot; Beverage <strong>'+m(c.bev_net)+'</strong> &middot; Tobacco <strong>'+m(c.tobacco_net)+'</strong>'+(n(c.other_net)?' &middot; Miscellaneous <strong>'+m(c.other_net)+'</strong>':'')
-    +'<br>Tips <strong>'+m(tips)+'</strong> (card '+num(c.cc_tips)+' &middot; cash '+num(c.cash_tips)+')'
-    +(sr?('<br><span style="font-size:12px;color:#5b4a36;">SevenRooms served: Restaurant '+n(sr.restaurant)+' &middot; Scala '+n(sr.lounge)+' &middot; total '+n(sr.total)+'</span>'):'')+'</div></div>'
-    +compsBlock
-    +hostBlock
-    +(c.private_events?'<div style="padding:10px 30px;"><div '+H2+'>Private events and groups</div><div style="'+SANS+'font-size:13px;color:#3d2f20;line-height:1.6;">'+e(c.private_events)+'</div></div>':'')
-    +(shiftsHtml?'<div style="padding:10px 30px;"><div '+H2+'>Shifts</div><div style="'+SANS+'font-size:13px;color:#3d2f20;line-height:1.6;">'+shiftsHtml+'</div></div>':'')
-    +((good.length||bad.length)?'<div style="padding:8px 30px 10px;'+SANS+'font-size:13px;color:#3d2f20;line-height:1.6;">'+(good.length?('<div style="color:#1F5A3A;font-weight:bold;">What went well</div>'+bullets(good)):'')+(bad.length?('<div style="color:#8E2C1F;font-weight:bold;margin-top:6px;">What didn\'t</div>'+bullets(bad)):'')+'</div>':'')
-    +(c.support?'<div style="padding:10px 30px;"><div '+H2+'>Support needed</div><div style="'+SANS+'font-size:13px;color:#3d2f20;line-height:1.6;">'+e(c.support)+'</div></div>':'')
-    +'<div style="padding:12px 30px 16px;'+SANS+'font-size:12px;color:#5b4a36;border-top:1px solid #E3D8C6;margin-top:8px;"><strong style="color:#400207;">Managers on duty</strong> &middot; AM: '+(e(c.manager_am)||'—')+' &middot; PM: '+(e(c.manager_pm)||'—')+'</div>'
-    +'<div style="background:#400207;padding:14px 30px;font-family:Arial,sans-serif;font-size:11px;color:#C9A84C;">Submitted by '+(e(c.created_by)||'—')+' &middot; Roberto\'s DIFC</div></div></body></html>';
+  var d=new Date(ds+'T12:00:00').toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+  return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:0;background:#E4DACB;">'
+    +'<!--[if mso]><table role="presentation" width="640" align="center" cellpadding="0" cellspacing="0"><tr><td><![endif]-->'
+    +'<table role="presentation" align="center" cellpadding="0" cellspacing="0" style="width:100%;max-width:640px;margin:0 auto;background:#FBF7F1;border-collapse:collapse;">'
+    +'<tr><td align="center" style="background:'+W+';padding:30px 24px 26px;text-align:center;color:#FBF7F1;"><img src="'+CL_LOGO+'" width="230" height="19" alt="ROBERTO’S" style="display:block;margin:0 auto;border:0;color:#FBF7F1;'+SE+'font-size:20px;letter-spacing:6px;">'
+    +'<table role="presentation" align="center" cellpadding="0" cellspacing="0" style="margin:18px auto 14px;"><tr><td style="width:54px;height:2px;background:#FA4700;font-size:0;line-height:0;">&nbsp;</td></tr></table>'
+    +'<div style="'+SE+'font-size:26px;line-height:1.2;color:#FBF7F1;">Daily Closing Report</div><div style="'+SA+'font-size:14px;color:#E8D9C7;margin-top:6px;">'+d+'</div></td></tr>'
+    +'<tr><td align="center" style="padding:20px 20px 0;font-size:0;text-align:center;"><!--[if mso]><table role="presentation" cellpadding="0" cellspacing="0"><tr><![endif]-->'
+    +big('Net revenue',m(net))+big('Guests',num(cov))+big('Per guest',cov?m(net/cov):'–')+big('Comps',net?((ct/net*100).toFixed(1)+'%'):'–')+'<!--[if mso]></tr></table><![endif]--></td></tr>'
+    +(att.length?('<tr><td style="padding:2px 24px 0;">'+box('<div style="'+SE+'font-size:18px;color:'+W+';">Needs attention</div>'+att.join(''),true)+'</td></tr>'):'')
+    +sec('Revenue',revB)+(fb?sec('Guest feedback',fb):'')+(shB?sec('Shifts',shB):'')
+    +(c.private_events?sec('Private events',para(c.private_events)):'')+(c.support?sec('Support needed',para(c.support)):'')
+    +(comps.length?sec('Comps',compB):'')+(hoB?sec('Host programme',hoB):'')
+    +'<tr><td style="padding:30px 0 0;font-size:0;line-height:0;">&nbsp;</td></tr><tr><td style="background:'+W+';padding:20px 24px 24px;'+SA+'font-size:13px;line-height:1.5;color:#E8D9C7;"><b style="color:#C9A84C;">Managers on duty</b><div style="margin-top:4px;">AM: '+(e(c.manager_am)||'–')+'</div><div style="margin-top:2px;">PM: '+(e(c.manager_pm)||'–')+'</div><div style="margin-top:12px;padding-top:12px;border-top:1px solid #6E3A3E;">Submitted by '+(e(c.created_by)||'–')+'</div></td></tr></table>'
+    +'<!--[if mso]></td></tr></table><![endif]--></body></html>';
 }
 var CL_EMAIL_URL='https://paoaivwtkzujmrgrfjuq.supabase.co/functions/v1/send-closing-report';
 async function clEmail(crow, ds){
@@ -545,8 +699,8 @@ function revOpsDigest(){
   return L.join('\n');
 }
 async function clSave(andEmail){
-  var C=clInit(), ds=clVal('cl-date')||C.date;
-  if(C.loadFailed && C.loadFailed===ds){ if(typeof toast==='function') toast('Not saved — the existing report for '+ds+' could not be loaded, so saving could overwrite it. Close and reopen, then try again.', true); return; }
+  var C=clInit(), ds=C.date; clMsg('');
+  if(C.loadFailed && C.loadFailed===ds){ clMsg('Not saved. The report already saved for '+ds+' could not be loaded, and saving could overwrite it. Close, open it again and retry.'); return; }
   function sum(a,b){ return (a==null&&b==null)?null:((a||0)+(b||0)); }
   var rl=clNum('cl-rl-net'),rlc=clNum('cl-rl-cov'),rd=clNum('cl-rd-net'),rdc=clNum('cl-rd-cov');
   var ll=clNum('cl-ll-net'),llc=clNum('cl-ll-cov'),ld=clNum('cl-ld-net'),ldc=clNum('cl-ld-cov');
@@ -554,9 +708,11 @@ async function clSave(andEmail){
   var restNet=sum(rl,rd), restCov=sum(rlc,rdc), lounNet=sum(ll,ld), lounCov=sum(llc,ldc);
   var net=(restNet==null&&lounNet==null)?null:((restNet||0)+(lounNet||0));
   // The issue box only counts when the answer is Yes; a No never carries an old challenge along.
-  var shifts={};
+  // Start from what is already saved, so a part this form does not know is never lost.
+  var shifts=Object.assign({}, (C.loadedRow&&C.loadedRow.shifts)||{});
   CL_SHIFTS.forEach(function(k){ var is=(C.issue||{})[k]; shifts[k]={feedback:clVal('cl-'+k+'-fb'), challenges:(is===false?'':clVal('cl-'+k+'-ch')), issue:(is===true||is===false)?is:null}; });
-  var hostSave=clHostForSave(); if(hostSave) shifts.host=hostSave;
+  var hostSave=clHostForSave(); if(hostSave) shifts.host=hostSave; else delete shifts.host;
+  var guestSave=clGuestForSave(); if(guestSave) shifts.guest=guestSave; else delete shifts.guest;
   var comps=C.comps.filter(function(c){return c.table||c.guest||c.amount||c.reason||c.manager;}).map(function(c){var o={table:c.table,guest:c.guest||'',amount:(Number(c.amount)||0),reason:c.reason,manager:c.manager}; if(c.reason==='Other'&&c.note&&String(c.note).trim()) o.note=String(c.note).trim(); return o;});
   var good=C.good.filter(function(t){return t&&t.trim();}), bad=C.bad.filter(function(t){return t&&t.trim();});
   var crow={ service_date:ds,
@@ -570,15 +726,10 @@ async function clSave(andEmail){
   // Guard: revenue entered without covers would silently inflate spend-per-cover
   // on the board's MTD averages (net ÷ understated covers). Require covers for
   // any daypart that has a net figure.
-  var coverChecks=[
-    {net:rl,cov:rlc,label:'Restaurant lunch'},
-    {net:rd,cov:rdc,label:'Restaurant dinner'},
-    {net:ll,cov:llc,label:'Lounge lunch'},
-    {net:ld,cov:ldc,label:'Lounge dinner'}
-  ];
-  var missingCovers=coverChecks.filter(function(c){ return c.net!=null && c.net!==0 && !(c.cov>0); }).map(function(c){ return c.label; });
+  var missingCovers=clNoCovers();
   if(missingCovers.length){
-    alert('Please add covers for: '+missingCovers.join(', ')+'.\n\nRevenue without covers makes the average-spend numbers wrong on the Revenue dashboard.');
+    document.getElementById('cl-sec-num').open=true;
+    clMsg('Not saved. Add the guests for: '+missingCovers.join(', ')+'. Without them the average spend is wrong on the Revenue page.');
     return;
   }
   // Block blank emails: don't fire a closing-report email to the team when the
@@ -586,8 +737,16 @@ async function clSave(andEmail){
   var clSendWho = null;
   if(andEmail){
     var anyShiftNote=['day','night','late'].some(function(k){ return (shifts[k].feedback||'').trim() || (shifts[k].challenges||'').trim(); });
-    var hasAny = net!=null || (hostSave&&hostSave.cards.length) || clVal('cl-mgr-am') || clVal('cl-mgr-pm') || good.length || bad.length || comps.length || clVal('cl-events') || clVal('cl-support') || anyShiftNote;
-    if(!hasAny){ alert('Nothing to email — this closing report is empty.\n\nAdd revenue, a manager, or notes before using Save & Email.'); return; }
+    var hasAny = net!=null || (hostSave&&hostSave.cards.length) || clVal('cl-mgr-am') || clVal('cl-mgr-pm') || good.length || bad.length || comps.length || clVal('cl-events') || clVal('cl-support') || anyShiftNote || guestSave;
+    if(!hasAny){ clMsg('Nothing to email yet: this report is empty.'); return; }
+    // Tonight's reviews may have come in while the form was open: read them once more, and if a
+    // bad one just appeared let the manager answer it before the email leaves.
+    var badBefore=clReviewList(C.reviews&&C.reviews.row).filter(clIsBad).length;
+    await clReviewsLoad(ds);
+    if(clReviewList(C.reviews&&C.reviews.row).filter(clIsBad).length>badBefore){
+      document.getElementById('cl-sec-fb').open=true;
+      clMsg('Not sent yet. A bad review just came in: open Guest feedback, write what was done, then send.'); return;
+    }
   }
   // Traceable: require a validated Employee ID to EMAIL the team OR to EDIT an
   // already-saved report, so changing a past report is never anonymous. A brand-
@@ -599,12 +758,12 @@ async function clSave(andEmail){
     if(andEmail) clSendWho = clActor;
   }
   var btns=[document.getElementById('cl-save'),document.getElementById('cl-save-email')];
-  function setBusy(t){ btns.forEach(function(b){ if(b){ b.disabled=!!t; } }); var se=document.getElementById('cl-save-email'); if(se) se.textContent=t?(andEmail?'Saving & emailing…':'Saving…'):'Save & Email'; }
+  function setBusy(t){ btns.forEach(function(b){ if(b){ b.disabled=!!t; } }); var se=document.getElementById('cl-save-email'); if(se) se.textContent=t?(andEmail?'Saving and sending…':'Saving…'):'Save and email'; }
   setBusy(true);
   var res=await sb.from('closing_reports').upsert(crow,{onConflict:'service_date'});
-  if(res.error){ setBusy(false); alert('Could not save closing report: '+res.error.message+(res.error.code==='PGRST204'?'\n\nRun closing-report-schema.sql in Supabase first.':'')); return; }
+  if(res.error){ setBusy(false); clMsg('The report was NOT saved: '+res.error.message+'. Try again.'); return; }
   if(clIsEdit && clActor && typeof fohLogSend==='function') fohLogSend(clActor, 'closing_report_edit', ds);
-  C.loadedRow = crow;   // once saved, further saves this session count as traced edits
+  C.dirty=false; C.loadedRow = crow;   // once saved, further saves this session count as traced edits
   // ── Rollup into rev_daily (revenue fields only) ──
   var revRow={ service_date:ds,
     rest_lunch_net:rl, rest_lunch_covers:rlc, rest_dinner_net:rd, rest_dinner_covers:rdc,
@@ -627,16 +786,19 @@ async function clSave(andEmail){
     // and the gap only surfaced on the unfiled-nights banner the next day). Keep the form
     // open so the manager can just press the button again — nothing needs re-typing.
     setBusy(false);
-    alert('⚠️ Your report is SAVED — nothing is lost.\n\nBut it could not be added to the Revenue page, so '+(andEmail?'the email was NOT sent yet':'Revenue was NOT updated')+'.\n\nPress '+(andEmail?'Save & Email':'Save')+' once more.\n\n(Technical detail: '+res2.error.message+')');
+clMsg('Your report is saved, nothing is lost. But it could not be added to the Revenue page, so '+(andEmail?'the email was NOT sent':'Revenue was NOT updated')+'. Press '+(andEmail?'Save and email':'Save')+' once more. (Detail: '+res2.error.message+')');
     return;
   }
-  var emailMsg='';
-  if(andEmail){ var em=await clEmail(crow, ds); emailMsg = em.ok ? ' · emailed to the team' : ('\n\n⚠️ Email NOT sent: '+em.msg+'\n(Deploy send-closing-report + set RESEND_API_KEY.)'); if(em.ok && clSendWho && typeof fohLogSend==='function') fohLogSend(clSendWho, 'closing_report_send', ds); }
+  if(andEmail){
+    var em=await clEmail(crow, ds);
+    if(!em.ok){ setBusy(false); clMsg('The report is saved, but the email was NOT sent: '+em.msg+'. Press Save and email once more.'); return; }
+    if(clSendWho && typeof fohLogSend==='function') fohLogSend(clSendWho, 'closing_report_send', ds);
+  }
   setBusy(false);
   clClose();
   revInit().opsRecentLoaded=false;
   if(state.currentTab==='revenue'||state.currentTab==='operations') renderMain();
-  alert('Closing report saved · revenue updated.'+emailMsg);
+  if(typeof toast==='function') toast(andEmail?'Closing report saved and emailed to the team.':'Closing report saved, revenue updated.');
 }
 
 // Is a shift running at hh:mm? Sounds trivial and is not: 1209 of the last sixty

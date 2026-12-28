@@ -2261,7 +2261,7 @@ function admSettingsHTML(){
    250-a-month free allowance. Collecting all seven venues every night costs
    about 248 of those 250, which is why this dial exists: Roberto's is always
    nightly, the six competitors run on this timer. Changing it here takes
-   effect on the next morning's collection — no redeploy, no code change.
+   effect on the next 23:59 collection — no redeploy, no code change.
    The running total is shown because the whole point of the setting is cost,
    and a setting whose consequence you cannot see is a guess. */
 var ADM_CADENCE = [
@@ -5490,7 +5490,7 @@ window.__schedEditing = function(){
     var ids = ['foh-sch-pin-modal','foh-sch-modal','foh-sch-ev-modal','cl-modal','rev-edit-modal'];
     for(var i=0;i<ids.length;i++){
       var m = document.getElementById(ids[i]);
-      if(m && m.style.display !== 'none' && m.offsetParent !== null) return true;
+      if(m && m.style.display !== 'none' && m.getClientRects().length) return true;   // offsetParent is always null on a fixed box, so it never saw them open
     }
   }catch(e){}
   return false;

@@ -134,7 +134,7 @@ if ('serviceWorker' in navigator) {
 }
 </script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<link rel="stylesheet" href="foh-styles.css?v=20261228dash">
+<link rel="stylesheet" href="foh-styles.css?v=20261228close">
 </head>
 <body>
 
@@ -202,7 +202,7 @@ if ('serviceWorker' in navigator) {
     <div class="foh-hero-content">
       <img class="foh-hero-logo" src="robertos-logo-white.svg" alt="Roberto's">
     </div>
-    <div id="foh-build" style="position:absolute;bottom:6px;right:10px;font-size:9px;letter-spacing:.08em;color:rgba(255,255,255,.4);z-index:3;font-variant-numeric:tabular-nums;">build 2026-12-28.1</div>
+    <div id="foh-build" style="position:absolute;bottom:6px;right:10px;font-size:9px;letter-spacing:.08em;color:rgba(255,255,255,.4);z-index:3;font-variant-numeric:tabular-nums;">build 2026-12-28.2</div>
   </div>
 
   <!-- main scroll area -->
@@ -632,7 +632,7 @@ if ('serviceWorker' in navigator) {
      Loaded here, not with the foh-*.js at the foot of the body, because the
      inline Admin code below READS it rather than just calling into it. -->
 <script src="foh-rounds.js?v=20261022apadm"></script>
-<script src="foh-core.js?v=20261228dash"></script>
+<script src="foh-core.js?v=20261228close"></script>
 <script src="foh-bible.js?v=20261116pick"></script>
 <script src="foh-learning.js?v=202612141115"></script>
 <script src="foh-incentives.js?v=20261218leads"></script>
@@ -642,11 +642,11 @@ if ('serviceWorker' in navigator) {
 <script src="foh-events.js?v=20261228dash"></script>
 <script src="foh-privateevents.js?v=20261221glu"></script>
 <script src="foh-revenue.js?v=20261218dpshare"></script>
-<script src="foh-closing.js?v=202611271111"></script>
+<script src="foh-closing.js?v=20261228close"></script>
 <script src="foh-ops.js?v=20261022apadm"></script>
 <script src="stock-take.js?v=20261223break"></script>
 <script src="foh-equipment.js?v=20261022apadm"></script>
-<script src="foh-reviews.js?v=20261022apadm"></script>
+<script src="foh-reviews.js?v=20261228close"></script>
 <script src="foh-reservations.js?v=20261112lunch1659"></script>
 <script src="foh-bizlunch.js?v=20261110blmonth"></script>
 <script src="foh-modanight.js?v=20261130area"></script>
@@ -930,93 +930,76 @@ window.FB_INBOX = {
 </div>
 
 <div id="cl-modal" style="display:none;position:fixed;inset:0;background:rgba(40,5,8,.6);z-index:9400;align-items:flex-start;justify-content:center;overflow:auto;padding:20px 12px" onclick="if(event.target===this)clClose()">
-  <div class="cl-win">
+  <div class="cl-win" id="cl-win" oninput="clTouched(event)" onchange="clTouched(event)">
     <div class="cl-head">
-      <div><div class="cl-title">Daily Closing Report</div><input id="cl-date" type="date" class="cl-date"></div>
-      <button class="rev-chat-x" onclick="clClose()" title="Close">&times;</button>
+      <img class="cl-logo" src="robertos-logo-email-light.png" width="150" height="13" alt="Roberto’s">
+      <button type="button" class="cl-close" onclick="clClose()" aria-label="Close">&times;</button>
+      <div class="cl-title">Closing report</div>
+      <input id="cl-date" type="date" class="cl-date" aria-label="Report date" onchange="clDateChange(this.value)">
+      <p id="cl-left" class="cl-left"></p>
     </div>
-    <div class="cl-body">
-      <div class="cl-sec-h">Revenue</div>
-      <div class="rev-eg-scroll"><table class="rev-edit-grid">
-        <thead><tr><th></th><th colspan="3">Lunch <span style="font-weight:400;opacity:.75">12:00–17:00</span></th><th colspan="3">Dinner <span style="font-weight:400;opacity:.75">17:01–close</span></th></tr>
-          <tr><th></th><th>Revenue</th><th>Covers</th><th>Avg</th><th>Revenue</th><th>Covers</th><th>Avg</th></tr></thead>
-        <tbody>
-          <tr><td class="rev-eg-area">Restaurant</td>
-            <td><input id="cl-rl-net" class="rev-eg-inp" type="number" inputmode="decimal" oninput="clRecalc()"></td>
-            <td><input id="cl-rl-cov" class="rev-eg-inp" type="number" inputmode="numeric" oninput="clRecalc()"></td>
-            <td class="rev-eg-avg" id="cl-rl-avg">—</td>
-            <td><input id="cl-rd-net" class="rev-eg-inp" type="number" inputmode="decimal" oninput="clRecalc()"></td>
-            <td><input id="cl-rd-cov" class="rev-eg-inp" type="number" inputmode="numeric" oninput="clRecalc()"></td>
-            <td class="rev-eg-avg" id="cl-rd-avg">—</td></tr>
-          <tr><td class="rev-eg-area">Scala Lounge &amp; Bar</td>
-            <td><input id="cl-ll-net" class="rev-eg-inp" type="number" inputmode="decimal" oninput="clRecalc()"></td>
-            <td><input id="cl-ll-cov" class="rev-eg-inp" type="number" inputmode="numeric" oninput="clRecalc()"></td>
-            <td class="rev-eg-avg" id="cl-ll-avg">—</td>
-            <td><input id="cl-ld-net" class="rev-eg-inp" type="number" inputmode="decimal" oninput="clRecalc()"></td>
-            <td><input id="cl-ld-cov" class="rev-eg-inp" type="number" inputmode="numeric" oninput="clRecalc()"></td>
-            <td class="rev-eg-avg" id="cl-ld-avg">—</td></tr>
-        </tbody></table></div>
-      <div id="cl-tot" class="rev-edit-totals"></div>
-      <div id="cl-sr-covers" class="cl-note"></div>
 
-      <div class="cl-sec-h">Sales split — Food / Beverage / Tobacco / Miscellaneous <span class="cl-opt">optional</span></div>
-      <div class="cl-row4">
-        <label>Food<input id="cl-food" class="cl-inp" type="number" inputmode="decimal" oninput="clRecalc()"></label>
-        <label>Beverage<input id="cl-bev" class="cl-inp" type="number" inputmode="decimal" oninput="clRecalc()"></label>
-        <label>Tobacco<input id="cl-tob" class="cl-inp" type="number" inputmode="decimal" oninput="clRecalc()"></label>
-        <label>Miscellaneous<input id="cl-misc" class="cl-inp" type="number" inputmode="decimal" placeholder="flowers, cake…" oninput="clRecalc()"></label>
-      </div>
-      <div id="cl-fnb-chk" class="cl-note"></div>
+    <details class="cl-sec" id="cl-sec-num"><summary><b>Numbers</b><span id="cl-s-num"></span></summary><div class="cl-in">
+      <div class="cl-r cl-two cl-hd"><span></span><small>AED</small><small>Guests</small></div>
+      <div class="cl-r cl-two"><span>Restaurant lunch<small id="cl-rl-avg"></small></span><input id="cl-rl-net" type="number" inputmode="decimal" aria-label="Restaurant lunch, AED" oninput="clRecalc()"><input id="cl-rl-cov" type="number" inputmode="numeric" aria-label="Restaurant lunch, guests" oninput="clRecalc()"></div>
+      <div class="cl-r cl-two"><span>Restaurant dinner<small id="cl-rd-avg"></small></span><input id="cl-rd-net" type="number" inputmode="decimal" aria-label="Restaurant dinner, AED" oninput="clRecalc()"><input id="cl-rd-cov" type="number" inputmode="numeric" aria-label="Restaurant dinner, guests" oninput="clRecalc()"></div>
+      <div class="cl-r cl-two"><span>Scala lunch<small id="cl-ll-avg"></small></span><input id="cl-ll-net" type="number" inputmode="decimal" aria-label="Scala lunch, AED" oninput="clRecalc()"><input id="cl-ll-cov" type="number" inputmode="numeric" aria-label="Scala lunch, guests" oninput="clRecalc()"></div>
+      <div class="cl-r cl-two"><span>Scala dinner<small id="cl-ld-avg"></small></span><input id="cl-ld-net" type="number" inputmode="decimal" aria-label="Scala dinner, AED" oninput="clRecalc()"><input id="cl-ld-cov" type="number" inputmode="numeric" aria-label="Scala dinner, guests" oninput="clRecalc()"></div>
+      <p class="cl-sr">Lunch is 12:00 to 17:00, dinner is 17:01 to close.</p>
+      <div id="cl-tot" class="cl-tot"></div>
+      <p id="cl-sr-covers" class="cl-sr"></p>
+      <h4>Sales split</h4>
+      <div class="cl-r"><span>Food</span><input id="cl-food" type="number" inputmode="decimal" aria-label="Food, AED" oninput="clRecalc()"></div>
+      <div class="cl-r"><span>Beverage</span><input id="cl-bev" type="number" inputmode="decimal" aria-label="Beverage, AED" oninput="clRecalc()"></div>
+      <div class="cl-r"><span>Tobacco</span><input id="cl-tob" type="number" inputmode="decimal" aria-label="Tobacco, AED" oninput="clRecalc()"></div>
+      <div class="cl-r"><span>Miscellaneous<small>Flowers, cake</small></span><input id="cl-misc" type="number" inputmode="decimal" aria-label="Miscellaneous, AED" oninput="clRecalc()"></div>
+      <p id="cl-fnb-chk" class="cl-sr"></p>
+      <h4>Tips</h4>
+      <div class="cl-r"><span>Card</span><input id="cl-cc" type="number" inputmode="decimal" aria-label="Card tips, AED" oninput="clRecalc()"></div>
+      <div class="cl-r"><span>Cash</span><input id="cl-cash" type="number" inputmode="decimal" aria-label="Cash tips, AED" oninput="clRecalc()"></div>
+      <div class="cl-tot"><div><span>Total tips</span><b id="cl-tips-tot">AED 0</b></div></div>
+    </div></details>
 
-      <div class="cl-sec-h">Tips</div>
-      <div class="cl-row3">
-        <label>CC tips<input id="cl-cc" class="cl-inp" type="number" inputmode="decimal" oninput="clRecalc()"></label>
-        <label>Cash tips<input id="cl-cash" class="cl-inp" type="number" inputmode="decimal" oninput="clRecalc()"></label>
-        <div class="cl-tips-box">Total tips<b id="cl-tips-tot">AED 0</b></div>
-      </div>
-
-      <div class="cl-sec-h">Comps</div>
+    <details class="cl-sec" id="cl-sec-comp"><summary><b>Comps</b><span id="cl-s-comp"></span></summary><div class="cl-in">
       <div id="cl-comps"></div>
-      <button class="cl-add" onclick="clAddComp()">+ Add comp</button>
-      <div id="cl-comps-tot" class="cl-note"></div>
+      <button type="button" class="cl-add" onclick="clAddComp()">Add a comp</button>
+      <p id="cl-comps-tot" class="cl-sr"></p>
+    </div></details>
 
-      <div class="cl-sec-h">Manager on duty</div>
-      <div id="cl-onduty" class="cl-note" style="margin-bottom:8px"></div>
-      <div class="cl-row2">
-        <label>AM<input id="cl-mgr-am" class="cl-inp"></label>
-        <label>PM<input id="cl-mgr-pm" class="cl-inp"></label>
-      </div>
-
-      <div class="cl-sec-h">Host programme <span class="cl-opt">first-time guests</span></div>
-      <div id="cl-host-note" class="cl-note" style="margin:0 0 8px"></div>
+    <details class="cl-sec" id="cl-sec-host"><summary><b>Host cards</b><span id="cl-s-host"></span></summary><div class="cl-in">
+      <p id="cl-host-note" class="cl-sr"></p>
       <div id="cl-host"></div>
-      <button class="cl-add" onclick="clHostAdd()">+ Add a guest by hand</button>
+      <button type="button" class="cl-add" onclick="clHostAdd()">Add a card by hand</button>
+    </div></details>
 
-      <div class="cl-sec-h">Shifts</div>
-      <div class="cl-shift"><div class="cl-shift-t">Day · 12–7</div>
-        <div class="cl-issue" id="cl-day-issue"></div>
-        <textarea id="cl-day-fb" class="cl-ta" rows="2" placeholder="One line about the shift"></textarea>
-        <textarea id="cl-day-ch" class="cl-ta" style="display:none" placeholder="What was the issue, and what was done"></textarea></div>
-      <div class="cl-shift"><div class="cl-shift-t">Night · 7–11</div>
-        <div class="cl-issue" id="cl-night-issue"></div>
-        <textarea id="cl-night-fb" class="cl-ta" rows="2" placeholder="One line about the shift"></textarea>
-        <textarea id="cl-night-ch" class="cl-ta" style="display:none" placeholder="What was the issue, and what was done"></textarea></div>
-      <div class="cl-shift"><div class="cl-shift-t">Late · 11–close</div>
-        <div class="cl-issue" id="cl-late-issue"></div>
-        <textarea id="cl-late-fb" class="cl-ta" rows="2" placeholder="One line about the shift"></textarea>
-        <textarea id="cl-late-ch" class="cl-ta" style="display:none" placeholder="What was the issue, and what was done"></textarea></div>
+    <details class="cl-sec" id="cl-sec-fb"><summary><b>Guest feedback</b><span id="cl-s-fb"></span></summary><div class="cl-in" id="cl-fb"></div></details>
 
-      <div class="cl-sec-h">Private events / group bookings</div>
-      <textarea id="cl-events" class="cl-ta cl-ta-wide" placeholder="Private events, large groups, VIPs…"></textarea>
+    <details class="cl-sec" id="cl-sec-sh"><summary><b>Shifts</b><span id="cl-s-sh"></span></summary><div class="cl-in">
+      <div class="cl-q"><h4>Day, 12 to 7</h4><textarea id="cl-day-fb" maxlength="200" rows="4" aria-label="Day shift" placeholder="The shift in one or two lines"></textarea><small class="cl-ct" id="cl-day-ct"></small>
+        <div class="cl-issue" id="cl-day-issue"></div><textarea id="cl-day-ch" rows="3" style="display:none" aria-label="Day shift issue" placeholder="What happened, and what was done. Write as much as you need."></textarea></div>
+      <div class="cl-q"><h4>Night, 7 to 11</h4><textarea id="cl-night-fb" maxlength="200" rows="4" aria-label="Night shift" placeholder="The shift in one or two lines"></textarea><small class="cl-ct" id="cl-night-ct"></small>
+        <div class="cl-issue" id="cl-night-issue"></div><textarea id="cl-night-ch" rows="3" style="display:none" aria-label="Night shift issue" placeholder="What happened, and what was done. Write as much as you need."></textarea></div>
+      <div class="cl-q"><h4>Late, 11 to close</h4><textarea id="cl-late-fb" maxlength="200" rows="4" aria-label="Late shift" placeholder="The shift in one or two lines"></textarea><small class="cl-ct" id="cl-late-ct"></small>
+        <div class="cl-issue" id="cl-late-issue"></div><textarea id="cl-late-ch" rows="3" style="display:none" aria-label="Late shift issue" placeholder="What happened, and what was done. Write as much as you need."></textarea></div>
+    </div></details>
 
-      <div class="cl-sec-h">Support needed</div>
-      <textarea id="cl-support" class="cl-ta cl-ta-wide" placeholder="Anything the team needs from management…"></textarea>
-    </div>
+    <details class="cl-sec" id="cl-sec-mgr"><summary><b>Managers on duty</b><span id="cl-s-mgr"></span></summary><div class="cl-in">
+      <p id="cl-onduty" class="cl-sr"></p>
+      <label>AM<textarea id="cl-mgr-am" rows="2"></textarea></label>
+      <label>PM<textarea id="cl-mgr-pm" rows="2"></textarea></label>
+    </div></details>
+
+    <details class="cl-sec" id="cl-sec-ev"><summary><b>Events and support</b><span id="cl-s-ev"></span></summary><div class="cl-in">
+      <label>Private events or groups<textarea id="cl-events" rows="2"></textarea></label>
+      <label>Support needed<textarea id="cl-support" rows="2"></textarea></label>
+    </div></details>
+
     <div class="cl-foot">
-      <button id="cl-delete" class="cl-del" style="display:none" onclick="clDeleteReport()">Delete</button>
-      <button class="cl-cancel" onclick="clClose()">Cancel</button>
-      <button id="cl-save" class="cl-save-only" onclick="clSave(false)">Save</button>
-      <button id="cl-save-email" class="cl-save" onclick="clSave(true)">Save &amp; Email</button>
+      <p id="cl-msg" class="cl-msg" role="status"></p>
+      <button type="button" onclick="clClose()">Cancel</button>
+      <button type="button" id="cl-save" onclick="clSave(false)">Save</button>
+      <button type="button" id="cl-save-email" class="cl-pri" onclick="clSave(true)">Save and email</button>
+      <button type="button" id="cl-delete" class="cl-del" style="display:none" onclick="clDeleteReport()">Delete this report</button>
     </div>
   </div>
 </div>

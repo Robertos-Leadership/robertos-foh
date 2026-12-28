@@ -81,9 +81,8 @@ function grStars(r){
 }
 
 // ── LOAD ──────────────────────────────────────────────────────────────────
-// One read of the snapshot trail. If nobody has pulled today yet, we ask the
-// edge function to pull now and read again — so the board is never blank and
-// never depends on the morning job having fired.
+// One read of what the 23:59 job stored. Opening the page never asks Google for anything
+// (28 Dec 2026: one read a day, at 23:59 Dubai, retried by the server if it fails).
 async function grLoad(){
   if(GR.loading) return;
   GR.loading = true; GR.err = null;
@@ -93,15 +92,6 @@ async function grLoad(){
                     .gte('snapshot_date', since).order('snapshot_date',{ascending:true});
     if(r.error) throw r.error;
     var rows = r.data || [];
-    var today = grToday();
-    if(!rows.some(function(x){ return String(x.snapshot_date).slice(0,10) === today; })){
-      var f = await sb.functions.invoke('google-reviews', { body:{ mode:'daily' } });
-      if(f.error) throw new Error(grFnErr(f));
-      var r2 = await sb.from('google_reviews_daily').select('venue_key,snapshot_date,rating,user_rating_count,place_id')
-                       .gte('snapshot_date', since).order('snapshot_date',{ascending:true});
-      if(!r2.error) rows = r2.data || [];
-      else if(typeof toast==='function') toast('Today’s ratings were collected but could not be re-read — the figures shown may be yesterday’s. Reopen to refresh.', true);
-    }
     GR.rows = rows;
     GR.loaded = true;
   }catch(e){
@@ -234,7 +224,7 @@ function renderReviews(){
       + '<div class="gr-hero-body">'
       + '<div class="gr-hero-kicker">Guest experience</div>'
       + '<div class="gr-hero-title">Guest Reviews</div>'
-      + '<div class="gr-hero-sub">What guests say about us on Google — collected every night.</div>'
+      + '<div class="gr-hero-sub">What guests say about us on Google — collected every night at 23:59.</div>'
       + '</div></div>');
     var week = grWeekFor('robertos');
     h.push('<div class="gr-kpis">');
@@ -285,9 +275,9 @@ function renderReviews(){
     h.push('</div>');
   }
 
-  // ── Our own total, morning by morning ──
+  // ── Our own total, night by night ──
   h.push('<div class="gr-cell">');
-  h.push('<div class="gr-sec">Our Google total · morning by morning</div>');
+  h.push('<div class="gr-sec">Our Google total · night by night</div>');
   h.push(grTrendHTML());
   h.push('</div>');
 
@@ -324,11 +314,11 @@ function renderReviews(){
   h.push('<div class="gr-sec">New this week at Roberto’s</div>');
   h.push(grWeekHTML('robertos'));
 
-  h.push('<div class="gr-attrib">Ratings and reviews from Google, refreshed each morning.<br>'
-    + 'Every night we collect each venue’s newest Google reviews and keep the ones written in the last 7 days — '
+  h.push('<div class="gr-attrib">Ratings and reviews from Google, read once a day at 23:59.<br>'
+    + 'Each read collects each venue’s newest Google reviews and keep the ones written in the last 7 days — '
     + 'only those are shown here, newest first. Older reviews are deliberately not displayed, and stored ones are '
-    + 'deleted after 30 days (Google’s rule). The collection runs once a night, so a review written today appears '
-    + 'tomorrow morning — <b>never treat this page as an alarm</b>. '
+    + 'deleted after 30 days (Google’s rule). A review written today appears after '
+    + '23:59 tonight — <b>never treat this page as an alarm</b>. '
     + 'Every review we have, in full, is on the SevenRooms Guest Satisfaction page.</div>');
 
   h.push('</div>');
@@ -375,7 +365,7 @@ function grKpi(label, value, sub){
     + '<div class="gr-kpi-s">'+(sub||'')+'</div></div>';
 }
 
-// ── Growth line: our official Google total, morning by morning ────────────
+// ── Growth line: our official Google total, night by night ────────────
 // Drawn straight from google_reviews_daily (already loaded in GR.rows), so it
 // can never exceed the 30-day window — the table purges itself. The race keeps
 // the longer story via our own pace measurements.
@@ -384,7 +374,7 @@ function grTrendHTML(){
     .sort(function(a,b){ return String(a.snapshot_date).localeCompare(String(b.snapshot_date)); });
   var h = ['<div class="gr-card gr-trend">'];
   // No serif title inside the card any more — the cell's gold section label
-  // ("Our Google total · morning by morning") is the title, same anatomy as
+  // ("Our Google total · night by night") is the title, same anatomy as
   // every other report, so the row tops align. The card opens with the
   // headline figure alone, sized like the race's headline numbers.
   if(rows.length>1){
@@ -393,7 +383,7 @@ function grTrendHTML(){
       + (d<0?'−':'+')+grNum(Math.abs(d))+' since '+grDate(rows[0].snapshot_date)+'</div></div>');
   }
   if(rows.length<2){
-    h.push('<div class="gr-note">The growth line draws itself from tomorrow — it needs at least two mornings of totals. '
+    h.push('<div class="gr-note">The growth line draws itself from tomorrow — it needs at least two nights of totals. '
       + 'It can only ever show the last 30 days (Google’s rule) — the race counts the reviews themselves, by the date each guest wrote.</div>');
     h.push('</div>');
     return h.join('');
@@ -411,7 +401,7 @@ function grTrendHTML(){
   var area = path + ' L'+pts[pts.length-1][0]+' '+(H-PB)+' L'+pts[0][0]+' '+(H-PB)+' Z';
   var last = pts[pts.length-1];
   h.push('<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;display:block;margin-top:8px" role="img" '
-    + 'aria-label="Our Google ratings total each morning, last 30 days">'
+    + 'aria-label="Our Google ratings total each night, last 30 days">'
     + '<path d="'+area+'" fill="rgba(150,52,61,.10)"></path>'
     + '<path d="'+path+'" fill="none" stroke="#96343D" stroke-width="2" stroke-linejoin="round"></path>'
     + '<circle cx="'+last[0]+'" cy="'+last[1]+'" r="3.5" fill="#96343D"></circle>'
@@ -419,7 +409,7 @@ function grTrendHTML(){
     + '<text x="'+(W-P)+'" y="'+(H-7)+'" font-size="10" fill="#8B7355" text-anchor="end">'
     + grEsc(grDate(rows[rows.length-1].snapshot_date))+' · '+grNum(vals[vals.length-1])+'</text>'
     + '</svg>');
-  h.push('<div class="gr-note">Our official Google total each morning. It can only ever look back 30 days (Google’s rule) — the race counts the reviews themselves, by the date each guest wrote.</div>');
+  h.push('<div class="gr-note">Our official Google total each night. It can only ever look back 30 days (Google’s rule) — the race counts the reviews themselves, by the date each guest wrote.</div>');
   h.push('</div>');
   return h.join('');
 }
@@ -506,7 +496,7 @@ function grRaceHTML(){
   var h = ['<div class="gr-card">'];
   // The long view is labelled "Last 30 days", NOT "Since <date>": the store
   // purges at 30 days (Google's licence), so its oldest review slides forward
-  // every morning. Francesco read "Since 12 Jul" as a fixed start and rightly
+  // every night. Francesco read "Since 12 Jul" as a fixed start and rightly
   // asked why it disagreed with the other dates on the page — a sliding date
   // must never be dressed as an anchor.
   h.push('<div class="gr-race-tabs">'
@@ -818,7 +808,7 @@ function grKeptTag(firstSeen){
   try{
     var d = new Date(String(firstSeen).slice(0,10)+'T12:00:00');
     var today = grToday();
-    var label = String(firstSeen).slice(0,10)===today ? 'kept this morning'
+    var label = String(firstSeen).slice(0,10)===today ? 'kept tonight'
               : 'kept '+d.toLocaleDateString('en-GB',{weekday:'short'})+' night';
     return '<span class="gr-tag gr-tag-mut">'+label+'</span>';
   }catch(e){ return ''; }
@@ -846,7 +836,7 @@ function grWeekHTML(key){
     // first, so the date we last looked is part of the sentence, not a detail.
     var why = mine
       ? 'No review under a week old has been written for us — quiet weeks happen. '
-        + 'The nightly collection brings anything new in by the next morning.'
+        + 'The nightly collection at 23:59 brings in anything new.'
       : 'Nothing collected for '+grEsc(grName(key))+' in the last 7 days. '
         + 'We check them '+grCompCadence()+(grCompLastSeen() ? ' — '+grCompLastSeen() : '')
         + ', so this can mean a quiet week or simply that nothing has been collected since then.';
