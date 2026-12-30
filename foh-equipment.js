@@ -28,7 +28,8 @@ var EQ_VENUE = 'robertos-difc';
 var EQ_SECTIONS = [
   { key:'restaurant', label:'Restaurant & Lounge' },
   { key:'bar',        label:'Bar' },
-  { key:'sommelier',  label:'Sommelier' }
+  { key:'sommelier',  label:'Sommelier' },
+  { key:'breakage',   label:'Breakage' }     // not a count: foh-equipment-breakage.js
 ];
 
 var eqMode    = 'stock';   // stock | equipment — which half of Stock Take is on screen
@@ -105,11 +106,13 @@ function eqSetMode(m){
 // loading
 // ══════════════════════════════════════════════════════════════════════════
 async function eqLoadShelf(){
+  var sec = eqSection;
   // thumb only — the big photograph is fetched when someone taps a picture
   var r = await sb.from('foh_equipment')
     .select('id,section,grp,kind,name,supplier,par_level,price,thumb,sort_order')
     .eq('venue_id', EQ_VENUE).eq('section', eqSection).eq('archived', false)
     .order('sort_order');
+  if (sec !== eqSection) return;   // another section was tapped meanwhile
   if (r.error){ eqErr = r.error.message; eqShelf = []; return; }
   eqShelf = r.data || [];
 }
@@ -143,12 +146,17 @@ async function eqStart(){
   await eqReload();
 }
 async function eqReload(){
+  if (eqSection === 'breakage') return eqbOpen();
   var root = document.getElementById('eq-root'); if (!root) return;
+  var sec = eqSection;
   root.innerHTML = '<div class="eqwrap"><div class="eqnote">Opening '+eqEsc(eqSecLabel())+'…</div></div>';
   eqErr = '';
   await eqLoadShelf();
+  if (sec !== eqSection) return;
   await eqLoadTakes();
+  if (sec !== eqSection) return;
   await eqOpenMonth(eqTakes.length ? eqTakes[0].month : eqMonthEnd());
+  if (sec !== eqSection) return;
   eqRender();
 }
 async function eqSetSection(k){ eqSection = k; eqQ = ''; eqEdit = null; await eqReload(); }
@@ -302,9 +310,9 @@ function eqTotals(){
 // ══════════════════════════════════════════════════════════════════════════
 function eqGateHtml(){
   return eqUser
-    ? '<div class="eqwho"><span><span style="color:#1d7a4a">●</span> Counting as <b>'+eqEsc(eqUser.name)+
+    ? '<div class="eqwho"><span><span style="color:#1d7a4a">●</span> '+(eqSection==='breakage'?'Signed in as':'Counting as')+' <b>'+eqEsc(eqUser.name)+
       '</b> · #'+eqEsc(eqUser.emp_id)+'</span><button class="eqb2" onclick="eqSignOut()">Switch</button></div>'
-    : '<div class="eqgate"><b>Enter your employee ID to count</b><div class="eqrow">'+
+    : '<div class="eqgate"><b>Enter your employee ID to '+(eqSection==='breakage'?'write down what broke':'count')+'</b><div class="eqrow">'+
       '<input class="eqin" id="eq-empid" inputmode="numeric" autocomplete="off" placeholder="e.g. 1042" style="flex:1 1 160px" '+
       'onkeydown="if(event.key===\'Enter\')eqSignIn()"><button class="eqb" onclick="eqSignIn()">Start</button></div></div>';
 }
@@ -747,6 +755,7 @@ function eqRender(){
     root.innerHTML = '<div class="eqwrap">'+secs+'<div class="eqnote warn"><b>The equipment list could not be read.</b> '+eqEsc(eqErr)+'</div></div>';
     return;
   }
+  if (eqSection === 'breakage'){ root.innerHTML = '<div class="eqwrap">'+secs+eqbHtml()+'</div>'; return; }
   var open = eqOpen(), sup = eqSuper(), cur = eqMonthEnd();
   var hasCur = eqTakes.some(function(t){ return t.month === cur; });
   var head = '<div class="eqhd"><h2>Equipment count</h2><p>'+eqEsc(eqSecLabel())+
@@ -799,7 +808,7 @@ function eqInjectCss(){
     '.eq-sw.on{background:#410207;color:#f5ede0}',
     '#eq-root{--cv:#410207;--cvm:#5e0a10;--cvl:#7a1218;--cs:#e1d3c2;--csl:#ede5d8;--csd:#cfc0ad;--ck:#2a1a10;--ccr:#f5ede0;--cgo:#ba9b02;--col:#4b5128}',
     '.eqwrap{max-width:920px;margin:0 auto;padding:12px 14px 90px;color:var(--ck)}',
-    '.eqsecs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}',
+    '.eqsecs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}',
     '.eqsec{min-height:44px;padding:4px 6px;border:1px solid #c9a84c;background:#fff;color:#7a1218;font-weight:700;font-size:13px;border-radius:10px;cursor:pointer}',
     '.eqsec.on{background:#410207;color:#f5ede0;border-color:#410207}',
     '.eqhd{background:var(--cv);color:var(--ccr);border-radius:6px;padding:14px 16px;margin-bottom:12px}',
@@ -863,12 +872,13 @@ function eqInjectCss(){
     '#eq-photo-ov figcaption{color:#f5ede0;font-size:16px;font-weight:700;margin-top:10px}',
     '#eq-photo-ov figcaption span{display:block;font-size:12.5px;font-weight:400;opacity:.85;margin-top:3px}',
     '@media(max-width:620px){',
+    '  .eqsecs{grid-template-columns:repeat(2,1fr)}',
     '  .eqr{flex-wrap:wrap}.eqnm{flex:1 1 calc(100% - 80px)}',
     '  .eqq{flex:1 1 0;min-width:0}.eqqb{flex:1 1 0;min-width:0}.eqqb input{width:100%}',
     '  .eqtab .hidemob{display:none}',
     '}',
     '@media print{',
-    '  .eq-switch,.eqsecs,.eqtools,.eqwho,.eqgate,.eqfold,.eqb,.eqb2,#eq-photo-ov{display:none!important}',
+    '  .eq-switch,.eqsecs,.eqtools,.eqwho,.eqgate,.eqfold,.eqb,.eqb2,.eqbfind,#eq-photo-ov{display:none!important}',
     '  .eqwrap{padding:0;max-width:none}.eqr{break-inside:avoid}',
     '}'
   ].join('');
