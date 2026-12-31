@@ -208,7 +208,7 @@ function clStatus(){
   if(g.todo) st('fb',g.todo+' to fill in',true); else clStat('fb',g.label,g.done?'cl-ok':'');
   var sm=0; CL_SHIFTS.forEach(function(k){
     var is=(C.issue||{})[k], t=clVal('cl-'+k+'-fb'); if(is==null || (is===true && !clVal('cl-'+k+'-ch'))) sm++;
-    var ctEl=document.getElementById('cl-'+k+'-ct'); if(ctEl) ctEl.textContent=t.length+' of 200';
+    var fbEl=document.getElementById('cl-'+k+'-fb'), ctEl=document.getElementById('cl-'+k+'-ct'); if(ctEl) ctEl.textContent=t.length+' of '+fbEl.maxLength;
   });
   st('sh',sm?(sm+(sm===1?' answer missing':' answers missing')):'Done',!!sm);
   var am=clVal('cl-mgr-am'), pm=clVal('cl-mgr-pm');
